@@ -19,9 +19,8 @@
  * directories (`node_modules`, `.git`, `dist`, etc.) are skipped
  * automatically.
  *
- * Designed to be run from any repo (stagebook itself, deliberation-
- * assets, backchannel-manipulation, private study folders) — has no
- * dependencies on stagebook's source.
+ * You can run this from any repository because the script has no
+ * dependencies on Stagebook's source.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";

@@ -132,11 +132,10 @@ test.describe("StageConditionGate (#183)", () => {
     // The Stage component is phase-agnostic — game, intro, and exit
     // stages all share the same StageConditionGate path because the
     // viewer's flattenSteps collapses all three phases into a uniform
-    // step shape. This test makes that guarantee explicit using the
-    // dialogue-levers `second_discussion_followup` pattern from #315:
-    // an exit-sequence stage gated on whether the participant opted
-    // into the second discussion in a prior game stage. When the
-    // referenced prompt answer is absent (e.g. partner attrited, or
+    // step shape. This test covers the follow-up gate from #315.
+    // An exit stage runs only if the participant opted into a second
+    // discussion in a prior game stage. When the referenced prompt
+    // answer is absent (e.g. partner attrited, or
     // the gating stage itself was skipped — the transitive-skip case),
     // the gate skips the exit step end-to-end.
     await mount(
