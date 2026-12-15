@@ -32,6 +32,12 @@ for (const [rate, clicks] of [
     await expect(video).toHaveJSProperty("playbackRate", rate);
     await video.evaluate((v: HTMLVideoElement) => {
       v.muted = true;
+      // Sample the stopped clock independently, before any corrective seek.
+      const pause = v.pause.bind(v);
+      v.pause = () => {
+        pause();
+        v.dataset.observedStop = String(v.currentTime);
+      };
       let max = -1;
       const track: VideoFrameRequestCallback = (_, frame) => {
         max = Math.max(max, frame.mediaTime);
@@ -55,11 +61,21 @@ for (const [rate, clicks] of [
       value: VideoPlaybackRecord;
     }[];
     const record = saves.at(-1)!.value;
+    const observed = Number(await video.getAttribute("data-observed-stop"));
+    expect(observed).toBeGreaterThan(36);
+    expect(
+      Math.max(observed, Number(record.firstEnd?.presentedFrameTime ?? 0)),
+    ).toBeGreaterThanOrEqual(37);
     expect(record.events.filter((e) => e.type === "stopAt")).toEqual([
-      expect.objectContaining({ videoTime: 37 }),
+      expect.objectContaining({ videoTime: observed }),
     ]);
-    expect(record.firstEnd?.videoTime).toBe(37);
-    expect(record.lastVideoTime).toBe(37);
-    expect(record.watchedRanges).toEqual([[expect.any(Number), 37]]);
+    expect(record.firstEnd?.videoTime).toBe(observed);
+    expect(record.lastVideoTime).toBe(observed);
+    expect(record.watchedRanges).toEqual([[expect.any(Number), observed]]);
+    expect(record.watchedSeconds).toBeCloseTo(
+      Math.min(observed, 37) - Math.max(33, record.watchedRanges[0][0]),
+      6,
+    );
+    expect(record.watchedFraction).toBeLessThanOrEqual(1);
   });
 }

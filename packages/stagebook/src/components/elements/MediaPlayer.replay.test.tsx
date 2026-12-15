@@ -141,6 +141,31 @@ describe("MediaPlayer at the end of its window", () => {
       expect(cancel).toHaveBeenCalledWith(42);
     });
 
+    it("keeps the paused clock and the presented frame distinct (#760)", () => {
+      const { video } = render({ startAt: 4, stopAt: 6 });
+      let frame!: VideoFrameRequestCallback;
+      video.requestVideoFrameCallback = (callback) => {
+        frame = callback;
+        return 7;
+      };
+      const cancelFrame = vi.fn();
+      video.cancelVideoFrameCallback = cancelFrame;
+      act(() => void video.play());
+      video.currentTime = 5.99;
+      act(() =>
+        frame(performance.now(), {
+          presentationTime: performance.now(),
+          mediaTime: 6.03,
+        } as VideoFrameCallbackMetadata),
+      );
+      expect(video.paused).toBe(true);
+      expect(cancelFrame).toHaveBeenCalledWith(7);
+      expect(saves.at(-1)).toMatchObject({
+        firstEnd: { type: "stopAt", videoTime: 5.99, presentedFrameTime: 6.03 },
+        watchedRanges: [[4, 5.99]],
+      });
+    });
+
     it("ignores an ended event queued behind completion (#760)", () => {
       const { video } = render({ stopAt: 10, submitOnComplete: true });
       act(() => void video.play());
@@ -164,9 +189,12 @@ describe("MediaPlayer at the end of its window", () => {
       expect(events().map((e) => e.type)).toEqual(["play", "stopAt"]);
       expect(video.currentTime).toBe(6);
       expect(saves.at(-1)).toMatchObject({
-        lastVideoTime: 6,
-        firstEnd: { type: "stopAt", videoTime: 6 },
-        watchedRanges: [[4, 6]],
+        stopAt: 6,
+        lastVideoTime: 6.1,
+        firstEnd: { type: "stopAt", videoTime: 6.1 },
+        watchedRanges: [[4, 6.1]],
+        watchedSeconds: 2,
+        watchedFraction: 1,
       });
       expect(completed).toBe(1);
     });
@@ -188,9 +216,12 @@ describe("MediaPlayer at the end of its window", () => {
       expect(events().map((e) => e.type)).toEqual(["play", "stopAt"]);
       expect(video.currentTime).toBe(6);
       expect(saves.at(-1)).toMatchObject({
-        lastVideoTime: 6,
-        firstEnd: { type: "stopAt", videoTime: 6 },
-        watchedRanges: [[4, 6]],
+        stopAt: 6,
+        lastVideoTime: 6.1,
+        firstEnd: { type: "stopAt", videoTime: 6.1 },
+        watchedRanges: [[4, 6.1]],
+        watchedSeconds: 2,
+        watchedFraction: 1,
       });
       expect(completed).toBe(1);
     });

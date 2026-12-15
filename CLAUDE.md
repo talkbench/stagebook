@@ -90,6 +90,7 @@ Never skip the red step. Tests document intent.
 
 Stagebook components are **measurement instruments**, not general-purpose UI. The goal is that the same Stagebook version produces identical participant experiences across platforms and deployments.
 
+- **Measure what happened.** Preserve observed values in the event log, including deviations from the intended behavior. Keep targets separate and apply study rules to derived measures. For example, record the observed playback stop time even when it overshoots, and count only time inside the intended clip toward coverage.
 - **Reproducibility over composability.** Baked-in behavior (keystroke stats, paste detection, debounce timing, unanchored slider) is intentional — it's what makes experiments standardized. Don't separate it out.
 - **No external UI library dependencies.** Don't import Radix, shadcn, etc. Use them as references to audit our implementations for accessibility and edge cases, but keep full ownership so upstream changes can't alter experiment behavior.
 - **Slider initializes without a visible thumb** to avoid anchoring participants' responses.

@@ -69,14 +69,8 @@ export function endsMidPlayback(events: VideoEvent[]): boolean {
  *
  * Returns intervals sorted by start time in the form [startSeconds, endSeconds].
  */
-export function computeWatchedRanges(
-  events: VideoEvent[],
-  bounds?: { startAt?: number; stopAt?: number },
-): [number, number][] {
-  const closed = walk(events).closed;
-  const intervals = bounds
-    ? clipRanges(closed, bounds.startAt ?? 0, bounds.stopAt)
-    : closed;
+export function computeWatchedRanges(events: VideoEvent[]): [number, number][] {
+  const intervals = walk(events).closed;
   if (intervals.length === 0) return [];
 
   intervals.sort((a, b) => a[0] - b[0]);
@@ -94,15 +88,6 @@ export function computeWatchedRanges(
   }
 
   return merged;
-}
-
-function clipRanges(ranges: [number, number][], start: number, end?: number) {
-  return ranges
-    .map(([from, to]): [number, number] => [
-      Math.max(start, from),
-      Math.min(end ?? Infinity, to),
-    ])
-    .filter(([from, to]) => to > from);
 }
 
 /**
@@ -130,7 +115,13 @@ export function computeWatchedCoverage(
     return { watchedSeconds: 0 };
   }
 
-  const clipped = clipRanges(ranges, start, end).sort((a, b) => a[0] - b[0]);
+  const clipped = ranges
+    .map(([from, to]): [number, number] => [
+      Math.max(start, from),
+      Math.min(end ?? Infinity, to),
+    ])
+    .filter(([from, to]) => to > from)
+    .sort((a, b) => a[0] - b[0]);
   let watchedSeconds = 0;
   let previousEnd = start;
   for (const [from, to] of clipped) {

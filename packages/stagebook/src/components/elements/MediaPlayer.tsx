@@ -84,7 +84,10 @@ type DeclaredReason<Event> = Event extends { reason?: infer Reason }
     : Exclude<Reason, undefined>
   : never;
 type VideoEventDetails<Event = TransportEvent> = Event extends TransportEvent
-  ? Pick<Event, "type" | "videoTime" | "fromTime" | "playbackRate"> & {
+  ? Pick<
+      Event,
+      "type" | "videoTime" | "fromTime" | "playbackRate" | "presentedFrameTime"
+    > & {
       reason?: DeclaredReason<Event>;
     }
   : never;
@@ -1483,14 +1486,7 @@ function MediaPlayerCore({
         measuredDuration > 0
           ? measuredDuration
           : undefined;
-      // Older sessions can contain overruns. Preserve the event history,
-      // but keep derived ranges inside the restricted HTML5 window.
-      const watchedRanges = computeWatchedRanges(
-        eventsRef.current,
-        !youtubeVideoId && !allowScrubOutsideBounds
-          ? { startAt, stopAt }
-          : undefined,
-      );
+      const watchedRanges = computeWatchedRanges(eventsRef.current);
       const record: VideoPlaybackRecord = {
         name,
         url,
@@ -1513,17 +1509,7 @@ function MediaPlayerCore({
       };
       saveRef.current(saveKey, record);
     },
-    [
-      name,
-      url,
-      sourceId,
-      startAt,
-      stopAt,
-      saveKey,
-      appendToLog,
-      youtubeVideoId,
-      allowScrubOutsideBounds,
-    ],
+    [name, url, sourceId, startAt, stopAt, saveKey, appendToLog],
   );
   appendEventRef.current = appendEvent;
 
@@ -1913,20 +1899,22 @@ function MediaPlayerCore({
   // beats the next animation frame. Set the latch before pause() because
   // it can deliver another timeupdate, pause, and (at file end) ended.
   const finishAtStopAt = useCallback(
-    (video: HTMLVideoElement) => {
-      if (
-        stopAt === undefined ||
-        video.currentTime < stopAt ||
-        stopAtReachedRef.current
-      )
-        return;
+    (video: HTMLVideoElement, presentedFrameTime?: number) => {
+      if (stopAt === undefined || stopAtReachedRef.current) return;
       stopAtReachedRef.current = true;
       visibilityRef.current.setPlaying(false);
       resumeAfterSeekRef.current = false;
       if (!video.paused) video.pause();
-      if (video.currentTime > stopAt) video.currentTime = stopAt;
+      // Sample after pause and before correcting the display. An overrun
+      // belongs in the log even though it earns no extra clip coverage.
+      const observedStop = video.currentTime;
+      if (observedStop !== stopAt) video.currentTime = stopAt;
       setCurrentTime(stopAt);
-      recordEvent({ type: "stopAt", videoTime: stopAt });
+      recordEvent({
+        type: "stopAt",
+        videoTime: observedStop,
+        ...(presentedFrameTime !== undefined && { presentedFrameTime }),
+      });
       if (submitOnComplete) onCompleteRef.current?.();
     },
     [stopAt, recordEvent, submitOnComplete],
@@ -1945,7 +1933,29 @@ function MediaPlayerCore({
       else frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    // A frame can be presented ahead of currentTime. Ignore queued frames
+    // from before this run (especially the previous endpoint on replay).
+    let videoFrame: number | undefined;
+    if (playVideo && typeof video.requestVideoFrameCallback === "function") {
+      const started = performance.now();
+      const presented: VideoFrameRequestCallback = (_, metadata) => {
+        if (video.paused || stopAtReachedRef.current) return;
+        if (
+          !video.seeking &&
+          metadata.presentationTime >= started &&
+          metadata.mediaTime >= stopAt
+        ) {
+          finishAtStopAt(video, metadata.mediaTime);
+        } else {
+          videoFrame = video.requestVideoFrameCallback(presented);
+        }
+      };
+      videoFrame = video.requestVideoFrameCallback(presented);
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      if (videoFrame !== undefined) video.cancelVideoFrameCallback(videoFrame);
+    };
   }, [isPaused, stopAt, finishAtStopAt, url, playVideo]);
 
   const handlePause = useCallback(
