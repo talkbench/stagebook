@@ -293,6 +293,9 @@ treatments:
       - position: 0
         title: "Role A"
         conditions: [...]
+    groupExclusionCriteria: # optional, supply one or both rules
+      gameEnd: <condition or conditions list>
+      batchClose: <condition or conditions list>
     gameStages: [...] # required, nonempty
     exitSequence: [...] # optional; trailing steps are the debrief (#481)
 ```
@@ -300,6 +303,32 @@ treatments:
 Position indices in `showToPositions`, `hideFromPositions`, `groupComposition`, and discussion `rooms` must be < `playerCount`.
 
 `compatibleIntroSequences` (#499) names the intro sequences the treatment may follow; names resolve against the top-level `introSequences:` collection. Dangling names error; duplicates warn; every game/exit/`groupComposition` reference to intro-provided data must resolve in **every** listed sequence. `${field}` placeholders allowed, whole-field or per-item (like `groupComposition`).
+
+### Group exclusion
+
+Use `groupExclusionCriteria` to preregister when a host should exclude the whole group. Each rule is an ordinary [condition](conditions.md). Omit a rule to skip that check. A true result at either time excludes the group permanently.
+
+```yaml
+groupExclusionCriteria:
+  gameEnd:
+    any:
+      reference: everyone.prompt.connectionCheck.value
+      comparator: equals
+      value: failed
+  batchClose:
+    any:
+      reference: everyone.prompt.attentionCheck.value
+      comparator: doesNotEqual
+      value: passed
+```
+
+Here, a participant reporting a failed connection check during the game excludes the group at game end. At batch closure, the exit attention check must have a passing answer from every seat. A missing answer also excludes the group. The validator warns when a rule matches with all inputs missing. To count only explicit failures on a pass/fail question, compare for equality with `failed`.
+
+- `gameEnd` can read intro and game data. An exit reference here is an error.
+- `batchClose` can also read exit data. The host runs it after the last opportunity to answer.
+- Use numeric seats, `shared`, or `everyone` with a quantifier for per-seat comparisons. A group has no `self`.
+
+Stagebook validates these rules. Check host support before relying on automatic exclusions. With urn returns enabled, a game-end exclusion can release a draw in the current batch. A new exclusion at closure affects later batches. A group releases at most one draw. Avoid using study outcomes to decide which assignments to replace.
 
 ## 11. Prompt Files
 

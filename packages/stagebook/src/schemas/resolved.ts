@@ -11,6 +11,7 @@
  * Hosts use safeParseResolvedTreatmentFile to validate the filled tree and
  * obtain the sanitized output to publish, rather than sending authoring data.
  */
+import { validateTreatmentFileReferences } from "./validateReferences.js";
 import { z } from "zod";
 import { checkExpressionTypes } from "./expressionTypes.js";
 import type { PromptFileType } from "./promptFile.js";
@@ -29,6 +30,7 @@ import {
   discussionSchema,
   promptFilePathSchema,
   validateConditionRules,
+  groupExclusionSchema,
   validateIntroReferencePositions,
   validComparators,
   type DiscussionType,
@@ -473,6 +475,9 @@ export const resolvedTreatmentSchema = z.object({
         }),
     )
     .optional(),
+  groupExclusionCriteria: groupExclusionSchema(
+    resolvedExpressions.conditionsSchema,
+  ).optional(),
   gameStages: z.array(resolvedStageSchema).nonempty(),
   exitSequence: z.array(resolvedIntroExitStepSchema).optional(),
 });
@@ -566,6 +571,18 @@ const resolvedTreatmentFileBaseSchema = z.object({
 // advisory-suffix bug class).
 export const resolvedTreatmentFileSchema = resolvedTreatmentFileBaseSchema
   .superRefine((data, ctx) => {
+    // Publication can receive a filled tree directly. Check rules introduced
+    // by templates without changing validation of unrelated resolved fields.
+    if (data.treatments?.some((t) => t.groupExclusionCriteria)) {
+      for (const issue of validateTreatmentFileReferences(data)) {
+        if (issue.path[2] === "groupExclusionCriteria")
+          ctx.addIssue({
+            code: "custom",
+            path: issue.path,
+            message: issue.message,
+          });
+      }
+    }
     if (!Array.isArray(data.consent)) return;
     const seen = new Set<string>();
     data.consent.forEach((arm, armIdx) => {

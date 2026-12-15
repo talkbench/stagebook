@@ -1,3 +1,4 @@
+import { groupExclusionSites } from "./groupExclusionCriteria.js";
 import {
   walkExpression,
   type ExpressionPath,
@@ -284,6 +285,7 @@ export function checkExpressionTypes(
         ...stageConditions(container[list], [key, index, list]),
       ]);
       if (key === "treatments") {
+        sites.push(...groupExclusionSites(container, [key, index]));
         array(container.groupComposition).forEach((player, playerIndex) => {
           if (record(player) && own(player, "conditions"))
             sites.push({

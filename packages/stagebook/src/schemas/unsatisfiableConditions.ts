@@ -7,6 +7,7 @@
  * Enumeration is capped, and everyone references are deliberately unmodeled:
  * a roster/domain Cartesian product is not a safe editor-time workload. Regex
  * roots are skipped so validation never executes researcher-authored regexes. */
+import { groupExclusionSites } from "./groupExclusionCriteria.js";
 import { evaluateExpression } from "../expressions/evaluateExpression.js";
 import { Missing } from "../expressions/missing.js";
 import {
@@ -448,6 +449,7 @@ export function checkUnsatisfiableConditions(
         ...stageConditions(container[list], [key, index, list]),
       ]);
       if (key === "treatments") {
+        sites.push(...groupExclusionSites(container, [key, index]));
         toArray(container.groupComposition).forEach((player, playerIndex) => {
           if (isRecord(player) && own(player, "conditions"))
             sites.push({

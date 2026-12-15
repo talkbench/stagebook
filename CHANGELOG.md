@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Validate optional treatment-level `groupExclusionCriteria` at `gameEnd` and
+  `batchClose` ([#850](https://github.com/talkbench/stagebook/issues/850)).
+  Hosts handle exclusion and urn returns.
+
 - Export one definition of "away from the page" for hosts
   ([#845](https://github.com/talkbench/stagebook/issues/845)):
   `AWAY_TRIGGERS`, `readPageState`, `awayReason`, `watchPageState` and

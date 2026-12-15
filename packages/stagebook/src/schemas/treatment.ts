@@ -859,7 +859,10 @@ export function validateConditionRules(
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: [...path, "reference"],
-          message: `${options.contextLabel} conditions must use a cross-client position prefix on the reference (\`shared\`, a numeric slot index, or \`everyone\`) — got \`self\`. Per-participant references would let one participant skip the stage while the other renders it. For per-participant aggregation, wrap leaves in an \`all:\` or \`any:\` operator with explicit slot-index references.`,
+          message:
+            options.contextLabel === "Group exclusion"
+              ? "Group exclusion has no \`self\` participant. Use a numeric seat, \`shared\`, or \`everyone\` with a quantifier."
+              : `${options.contextLabel} conditions must use a cross-client position prefix on the reference (\`shared\`, a numeric slot index, or \`everyone\`) — got \`self\`. Per-participant references would let one participant skip the stage while the other renders it. For per-participant aggregation, wrap leaves in an \`all:\` or \`any:\` operator with explicit slot-index references.`,
         });
       }
     }
@@ -990,6 +993,23 @@ export const conditionsSchema = z
     }
   })
   .transform((value): ExpressionConditions => value as ExpressionConditions);
+export function groupExclusionSchema<T extends z.ZodType>(conditions: T) {
+  const rule = conditions
+    .superRefine((value, ctx) => {
+      validateConditionRules(value, [], ctx, {
+        contextLabel: "Group exclusion",
+        forbidSelfPosition: true,
+      });
+    })
+    .optional();
+  return z
+    .strictObject({ gameEnd: rule, batchClose: rule })
+    .refine(
+      (value) => value.gameEnd !== undefined || value.batchClose !== undefined,
+      "Provide at least one group exclusion rule (gameEnd or batchClose).",
+    );
+}
+
 // One-edit Levenshtein distance — small enough to inline rather than
 // pull in a dependency. Used by the typo heuristic above.
 function levenshtein(a: string, b: string): number {
@@ -2047,6 +2067,7 @@ export const baseTreatmentSchema = z
           "Expected an array for `groupComposition`. Make sure each item starts with a dash (`-`) in YAML.",
       }),
     ).optional(),
+    groupExclusionCriteria: groupExclusionSchema(conditionsSchema).optional(),
     gameStages: stagesSchema,
     // Exit steps run after the game, at the participant's own pace. Debrief
     // content (study purpose, dehoaxing, any data-withdrawal choice) is

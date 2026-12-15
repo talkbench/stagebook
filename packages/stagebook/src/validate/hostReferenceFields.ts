@@ -1,3 +1,4 @@
+import { groupExclusionSites } from "../schemas/groupExclusionCriteria.js";
 import { mediaPlayerRecordSchema } from "../schemas/mediaPlayerRecord.js";
 import {
   enumerateConditionReferenceSites,
@@ -86,6 +87,11 @@ export function collectUnknownHostReferenceFields(
     toArray(fileObj[key]).forEach((container, containerIndex) => {
       if (!isRecord(container)) return;
       if (key === "treatments") {
+        for (const site of groupExclusionSites(container, [
+          key,
+          containerIndex,
+        ]))
+          check(enumerateConditionReferenceSites(site.conditions, site.path));
         toArray(container.groupComposition).forEach((player, playerIndex) => {
           if (!isRecord(player)) return;
           check(
