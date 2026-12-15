@@ -272,6 +272,8 @@ Manual mode waits for participant input by default. Set `autoplay: true` to atte
 
 **At the end of the clip.** Playback pauses at `stopAt`, or at the end of the file. The play button then shows a replay icon: pressing it (or `Space` / `K`, or `Space` on a linked timeline) replays the clip from `startAt` (or 0). The jump is logged as a `seek`. Only playback reaches `stopAt`: a seek that lands there while paused records no `stopAt` event and doesn't trigger `submitOnComplete`.
 
+**HTML5 timing.** The player checks the media clock on each display refresh and saves the authored `stopAt` as the completion time. For a 30 fps video in a foreground tab, the target is at most one frame (33 ms) of visible overrun. A busy or backgrounded browser can delay the check. If participants must never see or hear material beyond the clip, trim the source file before serving it.
+
 ### Synchronized mode
 
 For native audio/video, positions the clip once using stage elapsed time when the player loads. This is an initial seek, not continuous synchronization: waiting, buffering or pausing can let playback drift from the stage clock. The schema disallows `controls` and explicit `playback: once` with `syncToStageTime`.
@@ -449,7 +451,7 @@ The coverage window ends at the known media duration even if the authored `stopA
 
 These fields are calculated on existing playback-event saves for both HTML5 and YouTube. There is no extra interval that saves progress. While playback continues uninterrupted, an open range does not contribute until a pause, seek, end, or removal closes it. A threshold such as 75% can therefore open later than the instant that much footage has played. Metadata arriving alone does not save a record. Older records may omit the new fields until another playback event saves them.
 
-Raw `watchedRanges` remain unchanged by the coverage calculation: with `allowScrubOutsideBounds`, they can include footage outside the clip window, while the amounts exclude it. Rewatching overlapping footage doesn't increase the amounts twice. Coverage counts video seconds, regardless of speed: 30 seconds played at 2× counts as 30, not 15. No endpoint or interior-gap tolerance is applied. A threshold of `0.98`, for example, accepts up to 2% missing footage in total; choose it as a study policy, not as proof that every interior frame played.
+By default, HTML5 `watchedRanges` are clipped to the authored window on save, including ranges derived from older events. The original events are preserved. With `allowScrubOutsideBounds: true`, ranges can include footage outside the clip window, while the coverage amounts exclude it. Rewatching overlapping footage doesn't increase the amounts twice. Coverage counts video seconds, regardless of speed: 30 seconds played at 2× counts as 30, not 15. No endpoint or interior-gap tolerance is applied. A threshold of `0.98`, for example, accepts up to 2% missing footage in total; choose it as a study policy, not as proof that every interior frame played.
 
 `firstPlay` and `firstEnd` are playback milestones, copied from the event log: the first `play`, and the first `ended` or `stopAt`. Each is absent until it happens and doesn't change afterwards. They let conditions gate on starting or reaching the end, e.g. `self.mediaPlayer.<name>.firstPlay` with `exists`. Reaching the end alone does not establish full coverage. [Migrating a watched-range gate](conditions.md#migrating-a-watched-range-gate) shows how to replace `watchedRanges.0` with a fraction threshold, optionally combined with `firstEnd`.
 

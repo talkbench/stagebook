@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach, beforeEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MediaPlayer, type MediaPlayerProps } from "./MediaPlayer.js";
@@ -68,6 +68,7 @@ describe("MediaPlayer at the end of its window", () => {
 
   afterEach(() => {
     if (root) act(() => root!.unmount());
+    vi.unstubAllGlobals();
     container?.remove();
     root = null;
     container = null;
@@ -123,6 +124,34 @@ describe("MediaPlayer at the end of its window", () => {
     container!.querySelector('[data-testid="mediaPlayer-playPause"]')!;
 
   describe("reaching stopAt (#679)", () => {
+    it("cancels the boundary check on pause and unmount (#760)", () => {
+      const request = vi.fn(() => 42);
+      const cancel = vi.fn();
+      vi.stubGlobal("requestAnimationFrame", request);
+      vi.stubGlobal("cancelAnimationFrame", cancel);
+      const { video } = render({ startAt: 4, stopAt: 6 });
+      act(() => void video.play());
+      expect(request).toHaveBeenCalledTimes(1);
+      act(() => video.pause());
+      expect(cancel).toHaveBeenCalledWith(42);
+      cancel.mockClear();
+      act(() => void video.play());
+      act(() => root!.unmount());
+      root = null;
+      expect(cancel).toHaveBeenCalledWith(42);
+    });
+
+    it("ignores an ended event queued behind completion (#760)", () => {
+      const { video } = render({ stopAt: 10, submitOnComplete: true });
+      act(() => void video.play());
+      moveTo(video, 10);
+      act(() => {
+        video.dispatchEvent(new Event("ended"));
+      });
+      expect(events().map((e) => e.type)).toEqual(["play", "stopAt"]);
+      expect(completed).toBe(1);
+    });
+
     it("pauses and records stopAt when playback reaches it", () => {
       const { video } = render({
         startAt: 4,
@@ -133,6 +162,12 @@ describe("MediaPlayer at the end of its window", () => {
       moveTo(video, 6.1);
       expect(video.paused).toBe(true);
       expect(events().map((e) => e.type)).toEqual(["play", "stopAt"]);
+      expect(video.currentTime).toBe(6);
+      expect(saves.at(-1)).toMatchObject({
+        lastVideoTime: 6,
+        firstEnd: { type: "stopAt", videoTime: 6 },
+        watchedRanges: [[4, 6]],
+      });
       expect(completed).toBe(1);
     });
 
@@ -151,6 +186,12 @@ describe("MediaPlayer at the end of its window", () => {
         video.pause();
       });
       expect(events().map((e) => e.type)).toEqual(["play", "stopAt"]);
+      expect(video.currentTime).toBe(6);
+      expect(saves.at(-1)).toMatchObject({
+        lastVideoTime: 6,
+        firstEnd: { type: "stopAt", videoTime: 6 },
+        watchedRanges: [[4, 6]],
+      });
       expect(completed).toBe(1);
     });
 
@@ -187,7 +228,7 @@ describe("MediaPlayer at the end of its window", () => {
         "seek",
         "play",
       ]);
-      expect(events()[2]).toMatchObject({ videoTime: 4, fromTime: 6.1 });
+      expect(events()[2]).toMatchObject({ videoTime: 4, fromTime: 6 });
       // The replayed play starts at startAt, which watched ranges key on.
       expect(events()[3]).toMatchObject({ type: "play", videoTime: 4 });
     });

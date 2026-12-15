@@ -276,7 +276,7 @@ describe("HTML5", () => {
     expect(types()).toEqual(["play", "seek", "stopAt"]);
     expect(record()?.watchedRanges).toEqual([
       [10, 20],
-      [58, 60.1],
+      [58, 60],
     ]);
   });
 
@@ -558,7 +558,7 @@ describe("HTML5", () => {
       act(() => handle().play());
       stageTime = 50;
       moveTo(video, 60.1);
-      const reached = { type: "stopAt", videoTime: 60.1, stageTimeElapsed: 50 };
+      const reached = { type: "stopAt", videoTime: 60, stageTimeElapsed: 50 };
       expect(record()?.firstEnd).toEqual(reached);
       stageTime = 55;
       act(() => handle().play()); // replays from the start

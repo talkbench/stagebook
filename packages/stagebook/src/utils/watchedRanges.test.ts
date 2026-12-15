@@ -18,6 +18,22 @@ function ev(
 }
 
 describe("computeWatchedRanges", () => {
+  it("clips historical overruns only when bounds are supplied (#760)", () => {
+    const events = [
+      ev("play", 1),
+      ev("pause", 2),
+      ev("play", 3.9),
+      ev("stopAt", 6.2),
+    ];
+    expect(computeWatchedRanges(events, { startAt: 4, stopAt: 6 })).toEqual([
+      [4, 6],
+    ]);
+    expect(computeWatchedRanges(events)).toEqual([
+      [1, 2],
+      [3.9, 6.2],
+    ]);
+  });
+
   it("audio and presentation observations leave watched ranges and milestones unchanged", () => {
     const play = ev("play", 5);
     const ended = ev("ended", 15);
