@@ -193,7 +193,7 @@ describe("MediaPlayer at the end of its window", () => {
       );
       expect(video.paused).toBe(false);
       expect(completed).toBe(0);
-      video.currentTime = 6.01;
+      video.currentTime = 5.98;
       act(() =>
         frame(performance.now(), {
           presentationTime: performance.now(),
@@ -203,8 +203,8 @@ describe("MediaPlayer at the end of its window", () => {
       expect(video.paused).toBe(true);
       expect(cancelFrame).toHaveBeenCalledWith(7);
       expect(saves.at(-1)).toMatchObject({
-        firstEnd: { type: "stopAt", videoTime: 6.01, presentedFrameTime: 6.03 },
-        watchedRanges: [[4, 6.01]],
+        firstEnd: { type: "stopAt", videoTime: 5.98, presentedFrameTime: 6.03 },
+        watchedRanges: [[4, 5.98]],
       });
     });
 

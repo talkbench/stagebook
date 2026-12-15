@@ -64,7 +64,10 @@ for (const [rate, clicks] of [
     }[];
     const record = saves.at(-1)!.value;
     const observed = Number(await video.getAttribute("data-observed-stop"));
-    expect(observed).toBeGreaterThanOrEqual(37);
+    expect(observed).toBeGreaterThanOrEqual(37 - 1 / 30);
+    if (observed < 37) {
+      expect(record.firstEnd?.presentedFrameTime).toBeGreaterThanOrEqual(37);
+    }
     expect(record.events.filter((e) => e.type === "stopAt")).toEqual([
       expect.objectContaining({ videoTime: observed }),
     ]);
@@ -72,7 +75,7 @@ for (const [rate, clicks] of [
     expect(record.lastVideoTime).toBe(observed);
     expect(record.watchedRanges).toEqual([[expect.any(Number), observed]]);
     expect(record.watchedSeconds).toBeCloseTo(
-      37 - Math.max(33, record.watchedRanges[0][0]),
+      Math.min(observed, 37) - Math.max(33, record.watchedRanges[0][0]),
       6,
     );
     expect(record.watchedFraction).toBeLessThanOrEqual(1);

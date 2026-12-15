@@ -149,6 +149,9 @@ export interface MediaPlayerProps {
   rewindOnResume?: number;
 }
 
+// #760: a presented frame can lead the playback clock. Limit early
+// completion to the documented 30 fps tolerance, in media seconds.
+const MAX_FRAME_LEAD_SECONDS = 1 / 30;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 function playbackVisibility(initial?: VideoPlaybackRecord) {
@@ -1944,14 +1947,14 @@ function MediaPlayerCore({
           deadline = undefined;
           if (!video.paused && video.currentTime >= stopAt)
             finishAtStopAt(video);
-        }, ms);
+        }, Math.ceil(ms));
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    // Frame presentation is another chance to check the media clock.
-    // Linux WebKit can report mediaTime in the unedited MP4 timeline
-    // (e.g. two frames ahead). That timestamp alone cannot end playback.
+    // At 2x the endpoint frame can arrive while currentTime still lags.
+    // Bound that lead because Linux WebKit can also report unedited MP4
+    // timestamps several frames ahead of the playback timeline.
     let videoFrame: number | undefined;
     if (playVideo && typeof video.requestVideoFrameCallback === "function") {
       const started = performance.now();
@@ -1960,7 +1963,8 @@ function MediaPlayerCore({
         if (
           !video.seeking &&
           metadata.presentationTime >= started &&
-          video.currentTime >= stopAt
+          metadata.mediaTime >= stopAt &&
+          video.currentTime >= stopAt - MAX_FRAME_LEAD_SECONDS
         ) {
           finishAtStopAt(video, metadata.mediaTime);
         } else {
