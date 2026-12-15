@@ -5,7 +5,9 @@ import type { VideoPlaybackRecord } from "../../../schemas/mediaPlayerRecord.js"
 // 39 s of black video with a frame counter, generated with ffmpeg:
 // -f lavfi -i color=size=160x90:rate=30:duration=39
 // -vf "drawtext=text='%{n}':fontsize=32:fontcolor=white:x=10:y=20"
-// -c:v libx264 -g 30 -movflags +faststart frame-counter.mp4
+// -c:v libx264 -bf 0 -g 30 -movflags +faststart frame-counter.mp4
+// Disable B-frames so the raw PTS and the edited playback timeline have
+// the same origin. Linux WebKit exposes the former in frame callbacks.
 for (const [rate, clicks] of [
   [1, 0],
   [0.5, 4],
@@ -62,10 +64,7 @@ for (const [rate, clicks] of [
     }[];
     const record = saves.at(-1)!.value;
     const observed = Number(await video.getAttribute("data-observed-stop"));
-    expect(observed).toBeGreaterThan(36);
-    expect(
-      Math.max(observed, Number(record.firstEnd?.presentedFrameTime ?? 0)),
-    ).toBeGreaterThanOrEqual(37);
+    expect(observed).toBeGreaterThanOrEqual(37);
     expect(record.events.filter((e) => e.type === "stopAt")).toEqual([
       expect.objectContaining({ videoTime: observed }),
     ]);
@@ -73,7 +72,7 @@ for (const [rate, clicks] of [
     expect(record.lastVideoTime).toBe(observed);
     expect(record.watchedRanges).toEqual([[expect.any(Number), observed]]);
     expect(record.watchedSeconds).toBeCloseTo(
-      Math.min(observed, 37) - Math.max(33, record.watchedRanges[0][0]),
+      37 - Math.max(33, record.watchedRanges[0][0]),
       6,
     );
     expect(record.watchedFraction).toBeLessThanOrEqual(1);

@@ -141,6 +141,37 @@ describe("MediaPlayer at the end of its window", () => {
       expect(cancel).toHaveBeenCalledWith(42);
     });
 
+    it("rechecks the clock at the estimated endpoint after a stall", () => {
+      const { video } = render({ startAt: 4, stopAt: 6 });
+      vi.useFakeTimers();
+      try {
+        let tick!: FrameRequestCallback;
+        vi.stubGlobal(
+          "requestAnimationFrame",
+          (callback: FrameRequestCallback) => {
+            tick = callback;
+            return 1;
+          },
+        );
+        act(() => void video.play());
+        video.playbackRate = 2;
+        video.currentTime = 5.96;
+        tick(0);
+        act(() => void vi.advanceTimersByTime(21));
+        expect(video.paused).toBe(false);
+        tick(21);
+        video.currentTime = 6.003;
+        act(() => void vi.advanceTimersByTime(21));
+        expect(video.paused).toBe(true);
+        expect(events().at(-1)).toMatchObject({
+          type: "stopAt",
+          videoTime: 6.003,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("keeps the paused clock and the presented frame distinct (#760)", () => {
       const { video } = render({ startAt: 4, stopAt: 6 });
       let frame!: VideoFrameRequestCallback;
@@ -151,7 +182,18 @@ describe("MediaPlayer at the end of its window", () => {
       const cancelFrame = vi.fn();
       video.cancelVideoFrameCallback = cancelFrame;
       act(() => void video.play());
-      video.currentTime = 5.99;
+      // Linux WebKit can report frame PTS two frames ahead of the
+      // playback clock for H.264 with reordered frames.
+      video.currentTime = 5.94;
+      act(() =>
+        frame(performance.now(), {
+          presentationTime: performance.now(),
+          mediaTime: 6,
+        } as VideoFrameCallbackMetadata),
+      );
+      expect(video.paused).toBe(false);
+      expect(completed).toBe(0);
+      video.currentTime = 6.01;
       act(() =>
         frame(performance.now(), {
           presentationTime: performance.now(),
@@ -161,8 +203,8 @@ describe("MediaPlayer at the end of its window", () => {
       expect(video.paused).toBe(true);
       expect(cancelFrame).toHaveBeenCalledWith(7);
       expect(saves.at(-1)).toMatchObject({
-        firstEnd: { type: "stopAt", videoTime: 5.99, presentedFrameTime: 6.03 },
-        watchedRanges: [[4, 5.99]],
+        firstEnd: { type: "stopAt", videoTime: 6.01, presentedFrameTime: 6.03 },
+        watchedRanges: [[4, 6.01]],
       });
     });
 

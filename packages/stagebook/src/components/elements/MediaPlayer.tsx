@@ -1927,14 +1927,31 @@ function MediaPlayerCore({
     const video = videoRef.current;
     if (!video || isPaused || stopAt === undefined) return;
     let frame: number;
+    let deadline: number | undefined;
     const tick = () => {
       if (video.paused || stopAtReachedRef.current) return;
-      if (video.currentTime >= stopAt) finishAtStopAt(video);
-      else frame = requestAnimationFrame(tick);
+      const remaining = stopAt - video.currentTime;
+      if (remaining <= 0) {
+        finishAtStopAt(video);
+        return;
+      }
+      // At 2x an entire 30 fps frame can pass between display refreshes.
+      // Wake near the boundary too, rechecking the clock after stalls,
+      // rate changes or seeks instead of assuming playback advanced.
+      const ms = (1000 * remaining) / video.playbackRate;
+      if (ms <= 50 && deadline === undefined) {
+        deadline = window.setTimeout(() => {
+          deadline = undefined;
+          if (!video.paused && video.currentTime >= stopAt)
+            finishAtStopAt(video);
+        }, ms);
+      }
+      frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    // A frame can be presented ahead of currentTime. Ignore queued frames
-    // from before this run (especially the previous endpoint on replay).
+    // Frame presentation is another chance to check the media clock.
+    // Linux WebKit can report mediaTime in the unedited MP4 timeline
+    // (e.g. two frames ahead). That timestamp alone cannot end playback.
     let videoFrame: number | undefined;
     if (playVideo && typeof video.requestVideoFrameCallback === "function") {
       const started = performance.now();
@@ -1943,7 +1960,7 @@ function MediaPlayerCore({
         if (
           !video.seeking &&
           metadata.presentationTime >= started &&
-          metadata.mediaTime >= stopAt
+          video.currentTime >= stopAt
         ) {
           finishAtStopAt(video, metadata.mediaTime);
         } else {
@@ -1954,6 +1971,7 @@ function MediaPlayerCore({
     }
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(deadline);
       if (videoFrame !== undefined) video.cancelVideoFrameCallback(videoFrame);
     };
   }, [isPaused, stopAt, finishAtStopAt, url, playVideo]);
