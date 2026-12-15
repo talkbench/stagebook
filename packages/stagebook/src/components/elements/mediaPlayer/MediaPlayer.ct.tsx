@@ -749,7 +749,8 @@ test("save records stopAt event when timeupdate exceeds stopAt", async ({
         configurable: true,
       });
       Object.defineProperty(el, "currentTime", {
-        get: () => 6,
+        value: 6,
+        writable: true,
         configurable: true,
       });
       el.dispatchEvent(new Event("timeupdate"));
@@ -788,7 +789,8 @@ test("onComplete called when submitOnComplete is true and stopAt is reached", as
         configurable: true,
       });
       Object.defineProperty(el, "currentTime", {
-        get: () => 6,
+        value: 6,
+        writable: true,
         configurable: true,
       });
       el.dispatchEvent(new Event("timeupdate"));

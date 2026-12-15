@@ -84,7 +84,10 @@ type DeclaredReason<Event> = Event extends { reason?: infer Reason }
     : Exclude<Reason, undefined>
   : never;
 type VideoEventDetails<Event = TransportEvent> = Event extends TransportEvent
-  ? Pick<Event, "type" | "videoTime" | "fromTime" | "playbackRate"> & {
+  ? Pick<
+      Event,
+      "type" | "videoTime" | "fromTime" | "playbackRate" | "presentedFrameTime"
+    > & {
       reason?: DeclaredReason<Event>;
     }
   : never;
@@ -146,6 +149,9 @@ export interface MediaPlayerProps {
   rewindOnResume?: number;
 }
 
+// #760: a presented frame can lead the playback clock. Limit early
+// completion to the documented 30 fps tolerance, in media seconds.
+const MAX_FRAME_LEAD_SECONDS = 1 / 30;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 function playbackVisibility(initial?: VideoPlaybackRecord) {
@@ -899,8 +905,8 @@ function MediaPlayerCore({
   // the next pause report.
   const scrubPauseRef = useRef(false);
 
-  // Set to true just before programmatically pausing the video at stopAt, so
-  // handlePause can suppress the phantom "pause" event and we record "ended".
+  // HTML5 latches completion until the next play. YouTube consumes the
+  // flag in its pause callback, which records the completion itself.
   const stopAtReachedRef = useRef(false);
 
   // ── Waveform capture (lazy — only activated when a Timeline requests it) ──
@@ -1892,6 +1898,88 @@ function MediaPlayerCore({
     [recordEvent, startWaveformCapture, endAwayOnPlay],
   );
 
+  // One completion per HTML5 play, including a participant pause that
+  // beats the next animation frame. Set the latch before pause() because
+  // it can deliver another timeupdate, pause, and (at file end) ended.
+  const finishAtStopAt = useCallback(
+    (video: HTMLVideoElement, presentedFrameTime?: number) => {
+      if (stopAt === undefined || stopAtReachedRef.current) return;
+      stopAtReachedRef.current = true;
+      visibilityRef.current.setPlaying(false);
+      resumeAfterSeekRef.current = false;
+      if (!video.paused) video.pause();
+      // Sample after pause and before correcting the display. An overrun
+      // belongs in the log even though it earns no extra clip coverage.
+      const observedStop = video.currentTime;
+      if (observedStop !== stopAt) video.currentTime = stopAt;
+      setCurrentTime(stopAt);
+      recordEvent({
+        type: "stopAt",
+        videoTime: observedStop,
+        ...(presentedFrameTime !== undefined && { presentedFrameTime }),
+      });
+      if (submitOnComplete) onCompleteRef.current?.();
+    },
+    [stopAt, recordEvent, submitOnComplete],
+  );
+
+  // Check the media clock at display cadence (#760). Unlike a decoded
+  // frame callback this also covers audio and gaps between video frames.
+  // timeupdate remains a fallback when animation frames are suspended.
+  useLayoutEffect(() => {
+    const video = videoRef.current;
+    if (!video || isPaused || stopAt === undefined) return;
+    let frame: number;
+    let deadline: number | undefined;
+    const tick = () => {
+      if (video.paused || stopAtReachedRef.current) return;
+      const remaining = stopAt - video.currentTime;
+      if (remaining <= 0) {
+        finishAtStopAt(video);
+        return;
+      }
+      // At 2x an entire 30 fps frame can pass between display refreshes.
+      // Wake near the boundary too, rechecking the clock after stalls,
+      // rate changes or seeks instead of assuming playback advanced.
+      const ms = (1000 * remaining) / video.playbackRate;
+      if (ms <= 50 && deadline === undefined) {
+        deadline = window.setTimeout(() => {
+          deadline = undefined;
+          if (!video.paused && video.currentTime >= stopAt)
+            finishAtStopAt(video);
+        }, Math.ceil(ms));
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    // At 2x the endpoint frame can arrive while currentTime still lags.
+    // Bound that lead because Linux WebKit can also report unedited MP4
+    // timestamps several frames ahead of the playback timeline.
+    let videoFrame: number | undefined;
+    if (playVideo && typeof video.requestVideoFrameCallback === "function") {
+      const started = performance.now();
+      const presented: VideoFrameRequestCallback = (_, metadata) => {
+        if (video.paused || stopAtReachedRef.current) return;
+        if (
+          !video.seeking &&
+          metadata.presentationTime >= started &&
+          metadata.mediaTime >= stopAt &&
+          video.currentTime >= stopAt - MAX_FRAME_LEAD_SECONDS
+        ) {
+          finishAtStopAt(video, metadata.mediaTime);
+        } else {
+          videoFrame = video.requestVideoFrameCallback(presented);
+        }
+      };
+      videoFrame = video.requestVideoFrameCallback(presented);
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(deadline);
+      if (videoFrame !== undefined) video.cancelVideoFrameCallback(videoFrame);
+    };
+  }, [isPaused, stopAt, finishAtStopAt, url, playVideo]);
+
   const handlePause = useCallback(
     (e: React.SyntheticEvent<HTMLVideoElement>) => {
       visibilityRef.current.setPlaying(false);
@@ -1901,9 +1989,7 @@ function MediaPlayerCore({
       const auto = autoPauseRef.current;
       autoPauseRef.current = false;
       // Suppress the phantom pause event triggered by our own stopAt enforcement.
-      // handleTimeUpdate records "ended" and calls onComplete in that path.
       if (stopAtReachedRef.current) {
-        stopAtReachedRef.current = false;
         if (auto) endAway();
         setIsPaused(true);
         return;
@@ -1917,19 +2003,19 @@ function MediaPlayerCore({
       if (stopAt !== undefined && ct >= stopAt) {
         // The clip is over; there is nothing to resume.
         if (auto) endAway();
-        recordEvent({ type: "stopAt", videoTime: ct });
-        if (submitOnComplete) onCompleteRef.current?.();
+        finishAtStopAt(e.currentTarget);
         return;
       }
       // The player's own pause: logged after a second away, or never.
       if (auto) return;
       recordEvent({ type: "pause", videoTime: ct });
     },
-    [recordEvent, stopAt, submitOnComplete, endAway],
+    [recordEvent, stopAt, finishAtStopAt, endAway],
   );
 
   const handleEnded = useCallback(
     (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      if (stopAtReachedRef.current) return;
       visibilityRef.current.setPlaying(false);
       resumeAfterSeekRef.current = false;
       if (awayRef.current.episode()) endAway();
@@ -2042,16 +2128,9 @@ function MediaPlayerCore({
       }
       setCurrentTime(ct);
 
-      // stopAt enforcement — records "stopAt" event (distinct from natural
-      // "ended"). Only playback reaches stopAt: a seek that lands there while
-      // paused isn't the clip finishing, and pausing an already-paused video
-      // fires no "pause" event to consume stopAtReachedRef (#679).
-      if (stopAt !== undefined && ct >= stopAt && !e.currentTarget.paused) {
-        visibilityRef.current.setPlaying(false);
-        stopAtReachedRef.current = true;
-        e.currentTarget.pause(); // fires "pause" event; handlePause suppresses it
-        recordEvent({ type: "stopAt", videoTime: ct });
-        if (submitOnComplete) onCompleteRef.current?.();
+      // A paused seek to the boundary is not completion (#679).
+      if (!video.paused && stopAt !== undefined && ct >= stopAt) {
+        finishAtStopAt(video);
         return;
       }
 
@@ -2061,7 +2140,7 @@ function MediaPlayerCore({
         setCaptionText(active?.text ?? null);
       }
     },
-    [stopAt, cues, recordEvent, submitOnComplete],
+    [stopAt, cues, finishAtStopAt],
   );
 
   // Clamp seek target to allowed range — works for both HTML5 and YouTube.

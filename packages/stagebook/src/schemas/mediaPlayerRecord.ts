@@ -44,6 +44,8 @@ const videoEventBaseSchema = z
     stageTimeElapsed: finiteNumber,
     /** Present on seek events: the position before seeking. */
     fromTime: finiteNumber.optional(),
+    /** Frame timestamp when frame presentation triggered stopAt. */
+    presentedFrameTime: finiteNumber.optional(),
     /** Present on speed events: the new playback rate. */
     playbackRate: finiteNumber.optional(),
   })
