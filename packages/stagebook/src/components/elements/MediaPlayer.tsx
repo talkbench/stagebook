@@ -2686,6 +2686,7 @@ function MediaPlayerCore({
             // Finish sampling before teardown, then retire the old handle
             // so it cannot be polled or stand in for the replacement player.
             onHandleGone={() => {
+              setIsPaused(true);
               ytPauseRequestedRef.current = false;
               visibilityRef.current.setPlaying(false);
               if (!logClosedRef.current) {

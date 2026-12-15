@@ -525,6 +525,7 @@ describe("YouTube host playback record restoration", () => {
           };
         },
       ) {
+        state = 2;
         time = opts.playerVars.start ?? 0;
         change = (nextState: number) => {
           state = nextState;
@@ -628,6 +629,35 @@ describe("YouTube host playback record restoration", () => {
     ]);
     expect(nextShown()).toBe(true);
   });
+
+  it.each([true, false])(
+    "plays on the first click after recreation (was playing: %s)",
+    async (playing) => {
+      const file = "https://youtu.be/QC8iQqtG0hg";
+      render([player({ file })]);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      act(() => change(1));
+      if (!playing) act(() => change(2));
+      render([player({ file, startAt: 0 })]);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      act(() => {
+        container
+          .querySelector('[data-testid="mediaPlayer"]')!
+          .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      });
+      const button = container.querySelector<HTMLButtonElement>(
+        '[data-testid="mediaPlayer-playPause"]',
+      )!;
+      expect(state).toBe(2);
+      expect.soft(button.getAttribute("aria-label")).toBe("Play");
+      act(() => button.click());
+      expect(state).toBe(1);
+    },
+  );
 
   it.each([
     { label: "startAt", extra: { startAt: 0 }, newStart: 0 },
