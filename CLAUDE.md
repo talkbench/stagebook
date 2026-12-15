@@ -74,6 +74,8 @@ Never skip the red step. Tests document intent.
 
 ## Conventions
 
+- In code, tests, and docs, describe what a study does without naming private study repositories. Keep references to public issues that explain the example.
+
 ### Code Style
 
 - Prettier: double quotes, semicolons, trailing commas, 80 char width

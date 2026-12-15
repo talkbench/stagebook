@@ -1133,9 +1133,8 @@ test("non-broadcast returns object, broadcast returns array", () => {
 });
 
 // ----------------------------------------------------------------
-// Pattern library (#304) — real-world shapes from
-// deliberation-assets and backchannel-manipulation. Each test below
-// is a regression guard for a pattern researchers use in production.
+// Pattern library (#304) — these regression tests cover template
+// patterns researchers use in discussion and annotation studies.
 // Patterns 14a/14b (template-as-fields-value) are rejected at parse
 // time; their tests live in schemas/treatment.test.ts.
 // ----------------------------------------------------------------
@@ -1315,7 +1314,7 @@ test("pattern 11: researcher-supplied list as broadcast dimension", () => {
 
 test("pattern 16: pure host-fillable file (templates: [])", () => {
   // No researcher templates at all — only host-fillable placeholders
-  // in literal treatments. Backchannel annotation files use this.
+  // in literal treatments. Annotation studies use this pattern.
   const obj = {
     templates: [],
     treatments: [
