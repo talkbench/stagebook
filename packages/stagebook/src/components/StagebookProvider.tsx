@@ -189,15 +189,25 @@ export interface StagebookContext {
    * Renders the live discussion (video/audio/text call) for a stage.
    *
    * `config` is a {@link ResolvedDiscussionType}: `showTitle`/`showNickname`
-   * are real booleans and `rooms`/`layout.feeds` are concrete arrays — never a
-   * surviving `${field}` placeholder string. Stagebook's own viewer guarantees
-   * this by gating on `validateResolvedTreatmentFile` before this seam. **A host
-   * implementing this callback with its own expansion pipeline must likewise run
-   * `validateResolvedTreatmentFile` (with `skipUnresolved` off) on the fully
-   * bound treatment before rendering** — otherwise an unbound placeholder could
-   * reach `config` typed as a `boolean` and silently invert a blind-arm
-   * title/nickname manipulation (the narrowed type is runtime-backed, not
-   * compiler-enforced at the producer).
+   * are real booleans, `rooms`/`layout.feeds` are concrete arrays (never a
+   * surviving `${field}` placeholder string), and the schema-defaulted flags
+   * (`showSelfView`, `showReportMissing`, `showAudioMute`, `showVideoMute`)
+   * are always booleans. The type is backed at runtime, not enforced by the
+   * compiler at the producer.
+   *
+   * **A host implementing this callback with its own expansion pipeline must
+   * render the `data` returned by `safeParseResolvedTreatmentFile` on the fully
+   * bound treatment, not the tree it passed in.** That call rejects an unbound
+   * placeholder, which could otherwise reach `config` typed as a `boolean` and
+   * silently invert a blind-arm title/nickname manipulation. Only its `data`
+   * has the schema defaults filled in (and researcher notes removed): the
+   * pre-fill `safeParseTreatmentFile` and `validateResolvedTreatmentFile` both
+   * leave stages as authored, so rendering either tree leaves the defaulted
+   * flags `undefined` (#793).
+   *
+   * Stagebook's own viewer is the exception: it renders the expanded tree,
+   * checked by `validateResolvedTreatmentFile`, so it can show researcher
+   * notes, and its stand-in discussion supplies those defaults itself (#791).
    */
   renderDiscussion?: (config: ResolvedDiscussionType) => React.ReactNode;
   /**

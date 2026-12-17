@@ -14,6 +14,7 @@ import {
   treatmentFileSchema,
   validElementTypes,
 } from "./treatment.js";
+import { fillTemplates } from "../templates/index.js";
 
 const note = "RESEARCHER_ONLY_RATIONALE";
 const button = { type: "submitButton", buttonText: "Continue", notes: note };
@@ -226,6 +227,57 @@ describe("resolved participant output (#821)", () => {
       expect(result.issues.map((issue) => issue.reason)).toContain(reason);
     }
     expect(result).not.toHaveProperty("data");
+  });
+
+  test("fills discussion defaults for inline and templated stages (#793)", () => {
+    // `renderDiscussion` is typed with these flags as booleans; only the
+    // strict parser's `data` backs that, for stages from either source.
+    const discussion = {
+      chatType: "video",
+      showNickname: true,
+      showTitle: false,
+    };
+    const stage = (name: string) => ({
+      name,
+      notes: note,
+      duration: 30,
+      discussion,
+      elements: [button],
+    });
+    const { result: filled } = fillTemplates({
+      obj: {
+        treatments: [
+          {
+            name: "study",
+            playerCount: 1,
+            compatibleIntroSequences: [],
+            gameStages: [stage("inline"), { template: "videoStage" }],
+          },
+        ],
+      },
+      templates: [
+        {
+          name: "videoStage",
+          contentType: "stage",
+          content: stage("templated"),
+        },
+      ],
+    }) as { result: unknown };
+
+    const result = safeParseResolvedTreatmentFile(filled);
+    if (!result.success) throw new Error(JSON.stringify(result.issues));
+    const stages = result.data.treatments![0].gameStages;
+    expect(stages.map((s) => s.name)).toEqual(["inline", "templated"]);
+    for (const s of stages) {
+      expect(s.discussion).toEqual({
+        ...discussion,
+        showSelfView: true,
+        showReportMissing: true,
+        showAudioMute: true,
+        showVideoMute: true,
+      });
+    }
+    expectNoNotes(result.data);
   });
 
   test("never turns preview validation into participant-safe data", () => {
