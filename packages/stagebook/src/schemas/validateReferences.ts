@@ -18,6 +18,7 @@
  * their "wait for data" semantics.
  */
 
+import { groupExclusionSites } from "./groupExclusionCriteria.js";
 import { getReferenceKeyAndPath } from "../utils/reference.js";
 import { conditionIsAlwaysFalseAtLoad } from "./conditionLoadSimulation.js";
 import { walkExpression } from "../expressions/index.js";
@@ -84,6 +85,7 @@ type ReferenceKind =
   | "displayReference"
   | "urlParam"
   | "discussionCondition"
+  | "groupExclusionCriteria"
   | "groupComposition";
 
 /** Ranks for the linear "who runs first" order within a single treatment.
@@ -480,6 +482,28 @@ function validateTreatment({
   const pairingContext: PairingContext | undefined = pairing
     ? { ...pairing, ownProducedAt }
     : undefined;
+
+  // A boundary follows the last producer in its phase. No exit step
+  // (including the first) has run at gameEnd.
+  const lastGameRank = RANK_GAME_BASE + gameStages.length - 1;
+  for (const { timing, conditions, path } of groupExclusionSites(
+    treatment,
+    treatmentPath,
+  )) {
+    for (const site of enumerateConditionReferenceSites(conditions, path)) {
+      applyRules({
+        site: { ...site, kind: "groupExclusionCriteria" },
+        enclosingRank:
+          timing === "gameEnd"
+            ? lastGameRank
+            : lastGameRank + exitSequence.length,
+        producedAt,
+        issues,
+        pairing: pairingContext,
+        consentKeys,
+      });
+    }
+  }
 
   // groupComposition runs before any stage — can only reference intro +
   // external.
@@ -995,7 +1019,10 @@ function applyRules({
     const phase = phaseLabel ?? "stage";
     issues.push({
       path: site.path,
-      message: `Reference "${refStr}" points at data produced by a later ${phase} (rank ${String(producerRank)}) than the one this condition/reference belongs to (rank ${String(enclosingRank)}). Forward references are always falsy at runtime — reorder the stages or move the reference.`,
+      message:
+        site.kind === "groupExclusionCriteria"
+          ? `Reference "${refStr}" reads exit data unavailable at gameEnd. Move the rule to batchClose.`
+          : `Reference "${refStr}" points at data produced by a later ${phase} (rank ${String(producerRank)}) than the one this condition/reference belongs to (rank ${String(enclosingRank)}). Forward references are always falsy at runtime — reorder the stages or move the reference.`,
     });
     return;
   }

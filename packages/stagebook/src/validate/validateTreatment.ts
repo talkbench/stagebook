@@ -1,3 +1,4 @@
+import { groupExclusionWarnings } from "./groupExclusionWarnings.js";
 import {
   safeParseTreatmentFile,
   collectMissingImageAltText,
@@ -131,6 +132,7 @@ export function validateTreatmentSource(
     ...collectMissingImageAltText(parsedObj),
     ...collectYouTubeUnsupportedControls(parsedObj),
     ...collectLayoutOverridesSelfView(parsedObj),
+    ...groupExclusionWarnings(parsedObj),
     ...hostFieldIssues,
   ]) {
     let range = mapper.resolve(issue.path);

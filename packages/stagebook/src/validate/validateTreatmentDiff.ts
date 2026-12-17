@@ -1,3 +1,4 @@
+import { groupExclusionWarnings } from "./groupExclusionWarnings.js";
 import {
   runValidationDiff,
   collectPreHydrationIssues,
@@ -284,6 +285,12 @@ export async function validateTreatmentWithDiff({
   // those surface at runtime via the viewer's strict check or the
   // production host's own call.
   if (diff.hydrated) {
+    for (const issue of groupExclusionWarnings(diff.hydrated))
+      diagnostics.push({
+        message: issue.message,
+        severity: "warning",
+        range: resolveOrWalkUp(mapper, issue.path),
+      });
     const hydratedHostFields = collectUnknownHostReferenceFields(diff.hydrated);
     for (const issue of hydratedHostFields) {
       if (hostFieldIssues.some((raw) => raw.message === issue.message))

@@ -7,9 +7,11 @@
  * Enumeration is capped, and everyone references are deliberately unmodeled:
  * a roster/domain Cartesian product is not a safe editor-time workload. Regex
  * roots are skipped so validation never executes researcher-authored regexes. */
+import { groupExclusionSites } from "./groupExclusionCriteria.js";
 import { evaluateExpression } from "../expressions/evaluateExpression.js";
 import { Missing } from "../expressions/missing.js";
 import {
+  isRegexVisit,
   walkExpression,
   type ExpressionPath,
 } from "../expressions/walkExpression.js";
@@ -262,17 +264,7 @@ function proveDead(
 ): { reference: string; reasons: string[] } | undefined {
   const root = Array.isArray(expression) ? { all: expression } : expression;
   const visits = [...walkExpression(root)];
-  if (
-    visits.some(
-      ({ operator, kind, node }) =>
-        operator === "matches" ||
-        (kind === "leaf" &&
-          isRecord(node) &&
-          (node.comparator === "matches" ||
-            node.comparator === "doesNotMatch")),
-    )
-  )
-    return;
+  if (visits.some(isRegexVisit)) return;
   const domainCache = new Map<unknown, PromptDomain | undefined>();
   function lookup(reference: unknown): PromptDomain | undefined {
     if (!domainCache.has(reference))
@@ -448,6 +440,7 @@ export function checkUnsatisfiableConditions(
         ...stageConditions(container[list], [key, index, list]),
       ]);
       if (key === "treatments") {
+        sites.push(...groupExclusionSites(container, [key, index]));
         toArray(container.groupComposition).forEach((player, playerIndex) => {
           if (isRecord(player) && own(player, "conditions"))
             sites.push({
