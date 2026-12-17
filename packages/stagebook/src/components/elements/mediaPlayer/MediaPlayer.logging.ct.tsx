@@ -223,6 +223,24 @@ test("dragging the Timeline's ruler logs one seek, not one per move", async ({
 
 // -- The player's own scrub bar (#682) --
 
+test("releasing a scrub without moving keeps the target as minutes gain a digit (#743)", async ({
+  mount,
+  page,
+}) => {
+  const component = await mount(<MockLoggedPlayer url={URL} />);
+  const video = await mockVideo(component, 635);
+  const scrub = component.getByTestId("mediaPlayer-scrubBar");
+  const box = await scrub.boundingBox();
+  if (!box) throw new Error("scrub bar not found");
+
+  await page.mouse.move(box.x + box.width * 0.985, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(component.getByTestId("mediaPlayer-time")).toHaveText(/^10:/);
+  const target = await getTime(video);
+  await page.mouse.up();
+  expect(await getTime(video)).toBe(target);
+});
+
 test("scrubbing during playback doesn't count the skipped footage as watched", async ({
   mount,
 }) => {
