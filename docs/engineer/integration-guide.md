@@ -703,17 +703,18 @@ Both modules also need a secure context: AudioWorklet is available only over HTT
 
 ### Supplying participant tracks (Release B)
 
-The host supplies two optional `StagebookContext` fields:
+Group recordings move to the new sidecar format as they are recomposed. Hosts must accept both formats. Read `sidecar.metadata.audio_channel_mapping` first (`compose_group` 4.0.0 and later), then fall back to `sidecar.audio_channel_mapping` (3.x). The entries (`index`, `role`, `position`) and their order are unchanged.
+
+The host validates the mapping and supplies two `StagebookContext` fields:
 
 ```typescript
-import { checkChannelLayout, type ChannelMappingEntry } from "stagebook";
+import { checkChannelLayout } from "stagebook";
 import type { StagebookContext } from "stagebook/components";
 
 // At task construction, read the sidecar belonging to the exact served MP4.
-const mapping: ChannelMappingEntry[] = [
-  { index: 0, role: "participant", position: 0, label: "Speaker A" },
-  { index: 1, role: "participant", position: 5, label: "Speaker B" },
-];
+const mapping =
+  sidecar.metadata?.audio_channel_mapping ?? sidecar.audio_channel_mapping;
+if (mapping == null) throw new Error("Missing group channel mapping");
 const diagnostics = checkChannelLayout({ mapping });
 if (diagnostics.length) throw new Error(JSON.stringify(diagnostics));
 
@@ -733,11 +734,11 @@ const audioContext: Pick<
 
 Stagebook widens the splitter to C channels and uses the count-specific calibration to put tracks in ascending participant-position order. All channels play into both ears at 1/C each, including when no Timeline is present. Each track uses its supplied label or a localized “Track 1…N”; raw positions are never default labels. `timeline.trackLabels` is ignored for group recordings.
 
-With `selectionScope: track`, group Timeline records use **`position`**, not `track`. In the example above, marking the second row saves `{ time: 1.2, position: 5 }`. All-track marks have neither field. Ordinary media continues to save row-number `track`. On restoration, group marks are located by position; legacy row-number marks and positions absent from the recording are discarded, never guessed or reassigned. Migrate older annotations explicitly if they must be restored.
+With `selectionScope: track`, group Timeline records use **`position`**, not `track`. For example, if the participant positions are 0 and 5, marking the second row saves `{ time: 1.2, position: 5 }`. All-track marks have neither field. Ordinary media continues to save row-number `track`. On restoration, group marks are located by position; legacy row-number marks and positions absent from the recording are discarded, never guessed or reassigned. Migrate older annotations explicitly if they must be restored.
 
 **Refusal boundaries:**
 
-1. At task construction, the host must refuse a group recording with a missing or invalid sidecar mapping and bind that mapping to the exact media served.
+1. At task construction, the host must refuse a group recording if neither sidecar location supplies a mapping or if the selected mapping fails validation. Bind the validated mapping to the exact media served.
 2. Before presenting a group recording, the session needs a passing probe, stored with the session. Either enforce it at session start, or check capability without a click at entry (`checkMultichannelDecode()`) and let the player wait for the probe ([Waiting for the probe](#waiting-for-the-probe)).
 3. In the renderer, invalid group layouts or calibration replace the player and Timeline with a localized error and prevent Timeline writes. `onElementError` receives a `ChannelLayoutError` whose `diagnostics` contains stable codes and developer-facing messages; `errorInfo.componentStack` is empty because this is a controlled refusal.
 

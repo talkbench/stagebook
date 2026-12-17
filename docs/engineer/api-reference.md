@@ -508,7 +508,12 @@ Omit `probe` for server-side mapping validation; include it to check session
 calibration as well. An empty array means the supplied layout is valid.
 
 `StagebookContext.getChannelMapping?(file)` supplies the sidecar mapping for an
-authored media file; `channelProbe?` supplies this session's calibration result.
+authored media file. Hosts must accept both group recording formats. Read
+`sidecar.metadata.audio_channel_mapping` first (`compose_group` 4.0.0 and later),
+then fall back to `sidecar.audio_channel_mapping` (3.x). Refuse the recording
+if neither location supplies a mapping or the selected mapping is invalid.
+
+`channelProbe?` supplies this session's calibration result.
 The player uses these to order and label participant tracks and save group
 Timeline selections by `position`. Ordinary media retains `track` row numbers.
 See the [integration contract](integration-guide.md#supplying-participant-tracks-release-b)
