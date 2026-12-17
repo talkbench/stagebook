@@ -322,7 +322,7 @@ groupExclusionCriteria:
       value: passed
 ```
 
-Here, a participant reporting a failed connection check during the game excludes the group at game end. At batch closure, the exit attention check must have a passing answer from every seat. A missing answer also excludes the group. The validator warns when a rule matches with all inputs missing. To count only explicit failures on a pass/fail question, compare for equality with `failed`.
+Here, a participant reporting a failed connection check during the game excludes the group at game end. At batch closure, the exit attention check must have a passing answer from every seat. A missing answer also excludes the group. The validator warns when a rule matches with all inputs missing. It skips this check for rules containing `matches` or `doesNotMatch` so validation never runs your regular expressions against data. To count only explicit failures on a pass/fail question, compare for equality with `failed`.
 
 - `gameEnd` can read intro and game data. An exit reference here is an error.
 - `batchClose` can also read exit data. The host runs it after the last opportunity to answer.

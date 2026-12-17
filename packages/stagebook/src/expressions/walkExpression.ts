@@ -35,6 +35,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Validation simulations must never execute researcher-supplied patterns. */
+export function isRegexVisit({
+  operator,
+  kind,
+  node,
+}: ExpressionVisit): boolean {
+  return (
+    operator === "matches" ||
+    (kind === "leaf" &&
+      isRecord(node) &&
+      (node.comparator === "matches" || node.comparator === "doesNotMatch"))
+  );
+}
+
 function own(value: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key);
 }

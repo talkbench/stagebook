@@ -11,6 +11,7 @@ import { groupExclusionSites } from "./groupExclusionCriteria.js";
 import { evaluateExpression } from "../expressions/evaluateExpression.js";
 import { Missing } from "../expressions/missing.js";
 import {
+  isRegexVisit,
   walkExpression,
   type ExpressionPath,
 } from "../expressions/walkExpression.js";
@@ -263,17 +264,7 @@ function proveDead(
 ): { reference: string; reasons: string[] } | undefined {
   const root = Array.isArray(expression) ? { all: expression } : expression;
   const visits = [...walkExpression(root)];
-  if (
-    visits.some(
-      ({ operator, kind, node }) =>
-        operator === "matches" ||
-        (kind === "leaf" &&
-          isRecord(node) &&
-          (node.comparator === "matches" ||
-            node.comparator === "doesNotMatch")),
-    )
-  )
-    return;
+  if (visits.some(isRegexVisit)) return;
   const domainCache = new Map<unknown, PromptDomain | undefined>();
   function lookup(reference: unknown): PromptDomain | undefined {
     if (!domainCache.has(reference))

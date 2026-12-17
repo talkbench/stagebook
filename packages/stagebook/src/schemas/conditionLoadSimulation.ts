@@ -1,5 +1,5 @@
 import { evaluateExpression } from "../expressions/evaluateExpression.js";
-import { walkExpression } from "../expressions/walkExpression.js";
+import { isRegexVisit, walkExpression } from "../expressions/walkExpression.js";
 import { readReference } from "../utils/readReference.js";
 import { getReferenceKeyAndPath } from "../utils/reference.js";
 import { resolvedExpressionConditionsSchema } from "./expression.js";
@@ -56,14 +56,7 @@ export function conditionIsAlwaysFalseAtLoad(
     for (const visit of walkExpression(node)) {
       // Validation never runs author regex patterns against data. Keep these
       // trees unprovable even when all referenced values are known at load.
-      if (
-        visit.operator === "matches" ||
-        (visit.kind === "leaf" &&
-          record(visit.node) &&
-          (visit.node.comparator === "matches" ||
-            visit.node.comparator === "doesNotMatch"))
-      )
-        result.unknown = true;
+      if (isRegexVisit(visit)) result.unknown = true;
       if (
         (visit.kind !== "reference" && visit.kind !== "leaf") ||
         !record(visit.node)

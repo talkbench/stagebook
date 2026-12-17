@@ -1,4 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import * as evaluator from "../utils/evaluateConditions.js";
+import { groupExclusionWarnings } from "../validate/groupExclusionWarnings.js";
+import { resolvedExpressionConditionsSchema } from "./expression.js";
 import { checkExpressionTypes } from "./expressionTypes.js";
 import { promptFileSchema } from "./promptFile.js";
 import { collectUnknownHostReferenceFields } from "../validate/hostReferenceFields.js";
@@ -127,3 +130,40 @@ test("checks loaded prompt types and host field names in both phases", () => {
     "reference",
   ]);
 });
+
+test.each(
+  [
+    { matches: { string: "yes", patterns: ["^yes$"] } },
+    [
+      {
+        any: [
+          {
+            matches: {
+              string: { firstExisting: [{ reference: game.reference }, "yes"] },
+              patterns: ["yes"],
+            },
+          },
+        ],
+      },
+    ],
+    { reference: game.reference, comparator: "matches", value: "yes" },
+    { reference: game.reference, comparator: "doesNotMatch", value: "yes" },
+  ].map((gameEnd) => ({ gameEnd })),
+)(
+  "skips regex simulation for %j without suppressing the other rule",
+  ({ gameEnd }) => {
+    expect(resolvedExpressionConditionsSchema.safeParse(gameEnd).success).toBe(
+      true,
+    );
+    const evaluate = vi.spyOn(evaluator, "evaluateConditions");
+    try {
+      const warnings = groupExclusionWarnings(
+        study({ gameEnd, batchClose: exit }),
+      );
+      expect(evaluate).toHaveBeenCalledTimes(1);
+      expect(warnings.map((w) => w.path.at(-1))).toEqual(["batchClose"]);
+    } finally {
+      evaluate.mockRestore();
+    }
+  },
+);

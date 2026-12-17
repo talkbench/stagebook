@@ -1,3 +1,4 @@
+import { isRegexVisit, walkExpression } from "../expressions/walkExpression.js";
 import { groupExclusionSites } from "../schemas/groupExclusionCriteria.js";
 import { resolvedExpressionConditionsSchema } from "../schemas/expression.js";
 import { evaluateConditions } from "../utils/evaluateConditions.js";
@@ -35,6 +36,10 @@ export function groupExclusionWarnings(file: unknown) {
     ])) {
       if (!resolvedExpressionConditionsSchema.safeParse(conditions).success)
         continue;
+      const visits = [
+        ...walkExpression(conditions, { allowImplicitArray: true }),
+      ];
+      if (!visits.length || visits.some(isRegexVisit)) continue;
       if (
         evaluateConditions(conditions, {
           readReference: (ref) => readReference(ref, () => [], { playerCount }),
