@@ -334,6 +334,9 @@ export function HTML5Controls({
           <span
             data-testid="mediaPlayer-time"
             style={{
+              // Keep the scrub bar stable as the timestamp gains digits.
+              minWidth: "17ch",
+              textAlign: "right",
               color: "#fff",
               fontSize: "0.75rem",
               whiteSpace: "nowrap",
@@ -540,6 +543,9 @@ export function YouTubeControls({
           <span
             data-testid="mediaPlayer-time"
             style={{
+              // Keep the scrub bar stable as the timestamp gains digits.
+              minWidth: "17ch",
+              textAlign: "right",
               color: "#fff",
               fontSize: "0.75rem",
               whiteSpace: "nowrap",
