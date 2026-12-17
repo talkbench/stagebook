@@ -13,6 +13,8 @@ Each asset is one channel count, 2 to 8: a C-channel Opus track (mapping family 
 
 ## Re-vendoring
 
+The vendored `compose_group` 3.0.0 calibration sidecars have `audio_channel_mapping: null` at the top level. From 4.0.0 onward, look for the field at `metadata.audio_channel_mapping` when re-vendoring.
+
 When the pipeline regenerates the assets (after any change to its `build_audio_output_args`), re-vendor them. From this directory (`packages/stagebook/src/audioProbe/calibration/`), run one command per file: the seven MP4s and their seven sidecars.
 
 ```bash
