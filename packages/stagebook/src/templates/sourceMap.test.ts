@@ -44,3 +44,41 @@ test("source tracking preserves expansion and follows Cartesian products, lists 
   ]);
   expect(sourceMap.resolve([8, "name"]).path).toEqual([1, "name"]);
 });
+
+test("tracks the last supplier in chained field and broadcast substitutions", () => {
+  const templates = [
+    { name: "stage", content: { duration: "${a}", settings: "${object}" } },
+  ];
+  const fields = {
+    a: "${b}",
+    b: "broken",
+    object: { nested: "${value}" },
+    value: { count: "invalid" },
+  };
+  const obj = [
+    { template: "stage", fields },
+    { template: "stage", broadcast: { d0: [fields] } },
+  ];
+  const sourceMap = new ExpansionSourceMap();
+  const expanded = fillTemplates({
+    obj,
+    templates,
+    sourceMap,
+  });
+  const stage = {
+    duration: "broken",
+    settings: { nested: { count: "invalid" } },
+  };
+  expect(expanded.result).toEqual([stage, stage]);
+  for (const [i, prefix] of [
+    [0, "fields"],
+    [1, "broadcast", "d0", 0],
+  ].entries()) {
+    expect(sourceMap.resolve([i, "duration"]).path).toEqual([...prefix, "b"]);
+    expect(sourceMap.resolve([i, "settings", "nested", "count"]).path).toEqual([
+      ...prefix,
+      "value",
+      "count",
+    ]);
+  }
+});

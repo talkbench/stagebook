@@ -14,8 +14,10 @@ const FIELD_PLACEHOLDER_REGEX = /\$\{([a-zA-Z0-9_]+)\}/g;
 
 export function substituteFields({
   content,
+  onSubstitute,
   fields,
 }: {
+  onSubstitute?: (content: unknown, key: string) => void;
   content: any;
   fields: Record<string, any>;
 }): any {
@@ -28,6 +30,11 @@ export function substituteFields({
 
     let stringifiedTemplate = JSON.stringify(expandedTemplate);
     const stringifiedValue = JSON.stringify(value);
+    // A previous replacement may have introduced this placeholder, even
+    // inside an object. Trace the current tree in the same order as the fill.
+    if (onSubstitute && stringifiedTemplate.includes("${" + key + "}")) {
+      onSubstitute(expandedTemplate, key);
+    }
 
     // replace all instances of `"${key}"` with serialized value
     // this handles objects and arrays, etc.
@@ -98,17 +105,19 @@ export function expandTemplate({
   const definition = sourceMap?.definition(template.name, index);
   // Step 3: Apply given fields if any
   if (newContext.fields) {
-    if (sourceMap && definition) {
-      definition.substitute(
-        expandedTemplate,
-        newContext.fields,
-        (key) => sourceMap.child("fields").child(key),
-        sourceMap,
-      );
-    }
     expandedTemplate = substituteFields({
       content: expandedTemplate,
       fields: newContext.fields,
+      onSubstitute:
+        sourceMap && definition
+          ? (content, key) =>
+              definition.substitute(
+                content,
+                key,
+                sourceMap.child("fields").child(key),
+                sourceMap,
+              )
+          : undefined,
     });
   }
 
@@ -156,15 +165,17 @@ export function expandTemplate({
     const returnObjects: any[] = [];
     const broadcastMap = sourceMap?.empty();
     for (const { fields, origins } of broadcastFieldsArray) {
-      const newObj = substituteFields({ content: expandedTemplate, fields });
-      if (sourceMap && definition && broadcastMap && origins) {
-        const row = definition.copy();
-        row.substitute(
-          expandedTemplate,
-          fields,
-          (key) => origins[key],
-          sourceMap,
-        );
+      const row = definition?.copy();
+      const newObj = substituteFields({
+        content: expandedTemplate,
+        fields,
+        onSubstitute:
+          sourceMap && row && origins
+            ? (content, key) =>
+                row.substitute(content, key, origins[key], sourceMap)
+            : undefined,
+      });
+      if (broadcastMap && row) {
         if (Array.isArray(newObj)) {
           newObj.forEach((_: unknown, i: number) =>
             broadcastMap.set(returnObjects.length + i, row.child(i)),

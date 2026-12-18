@@ -88,19 +88,17 @@ export class ExpansionSourceMap {
   /** Follow whole-value substitutions (including arrays and objects). */
   substitute(
     content: unknown,
-    fields: Record<string, unknown>,
-    fieldSource: (key: string) => ExpansionSourceMap,
+    key: string,
+    fieldSource: ExpansionSourceMap,
     invocation: ExpansionSourceMap,
   ) {
     if (typeof content === "string") {
-      const keys = [...content.matchAll(/\$\{([a-zA-Z0-9_]+)\}/g)]
-        .map((match) => match[1])
-        .filter((key) => Object.hasOwn(fields, key));
-      if (keys.length) {
+      const placeholder = "${" + key + "}";
+      if (content.includes(placeholder)) {
         // A composite string can have several authors. Anchor it at the call.
         const origin =
-          content === "${" + keys[0] + "}"
-            ? fieldSource(keys[0])
+          content === placeholder
+            ? fieldSource
             : new ExpansionSourceMap(
                 { ...invocation.location, approximate: true },
                 this.definitions,
@@ -108,15 +106,12 @@ export class ExpansionSourceMap {
         this.replace(origin.copy());
       }
     } else if (content && typeof content === "object") {
-      for (const [key, value] of Object.entries(content)) {
+      for (const [segment, value] of Object.entries(content)) {
         if (typeof value !== "string" && (!value || typeof value !== "object"))
           continue;
-        this.child(Array.isArray(content) ? Number(key) : key).substitute(
-          value,
-          fields,
-          fieldSource,
-          invocation,
-        );
+        this.child(
+          Array.isArray(content) ? Number(segment) : segment,
+        ).substitute(value, key, fieldSource, invocation);
       }
     }
   }
