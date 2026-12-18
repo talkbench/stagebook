@@ -3,6 +3,7 @@ import {
   resolveImportPath,
   resolveImports,
   type ParsedFile,
+  type ExpansionSourceMap,
 } from "../index.js";
 
 export type LoadFailureStage =
@@ -38,7 +39,9 @@ export type LoadAndMergeResult =
 export async function loadAndMergeImports({
   source,
   loadImport,
+  sourceMap,
 }: {
+  sourceMap?: ExpansionSourceMap;
   source: string;
   loadImport: (importPath: string) => Promise<string>;
 }): Promise<LoadAndMergeResult> {
@@ -84,6 +87,8 @@ export async function loadAndMergeImports({
         message: `YAML parse error in import '${importPath}': ${errorMessage(e)}`,
       };
     }
+    if (sourceMap && Array.isArray(importedParse.parsed.templates))
+      sourceMap.registerTemplates(importedParse.parsed.templates, importPath);
     loaded.set(importPath, importedParse.parsed as ParsedFile);
     for (const next of importedParse.imports) {
       queue.push(resolveImportPath(importPath, next));

@@ -2,6 +2,8 @@
 
 import { templateContextSchema } from "../schemas/treatment.js";
 
+import type { ExpansionSourceMap } from "./sourceMap.js";
+
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -61,7 +63,9 @@ export function substituteFields({
 export function expandTemplate({
   templates,
   context,
+  sourceMap,
 }: {
+  sourceMap?: ExpansionSourceMap;
   templates: any[];
   context: any;
 }): any {
@@ -70,26 +74,38 @@ export function expandTemplate({
   if (newContext.fields) {
     newContext.fields = recursivelyFillTemplates({
       obj: newContext.fields,
+      sourceMap: sourceMap?.child("fields"),
       templates,
     });
   }
   if (newContext.broadcast) {
     newContext.broadcast = recursivelyFillTemplates({
       obj: newContext.broadcast,
+      sourceMap: sourceMap?.child("broadcast"),
       templates,
     });
   }
 
   // Find the matching template
-  const template = templates.find((t: any) => t.name === newContext.template);
+  const index = templates.findIndex((t: any) => t.name === newContext.template);
+  const template = templates[index];
   if (!template) {
     throw new Error(`Template "${newContext.template}" not found`);
   }
 
   let expandedTemplate = JSON.parse(JSON.stringify(template.content));
 
+  const definition = sourceMap?.definition(template.name, index);
   // Step 3: Apply given fields if any
   if (newContext.fields) {
+    if (sourceMap && definition) {
+      definition.substitute(
+        expandedTemplate,
+        newContext.fields,
+        (key) => sourceMap.child("fields").child(key),
+        sourceMap,
+      );
+    }
     expandedTemplate = substituteFields({
       content: expandedTemplate,
       fields: newContext.fields,
@@ -97,9 +113,11 @@ export function expandTemplate({
   }
 
   // Step 4: Handle broadcast fields if any
-  function flattenBroadcast(
-    dimensions: Record<string, any[]>,
-  ): Record<string, any>[] {
+  interface BroadcastRow {
+    fields: Record<string, any>;
+    origins?: Record<string, ExpansionSourceMap>;
+  }
+  function flattenBroadcast(dimensions: Record<string, any[]>): BroadcastRow[] {
     const dimensionIndices = Object.keys(dimensions);
     const dimensionNumbers = dimensionIndices.map((i) => parseInt(i.slice(1)));
     const lowestDimension = Math.min(...dimensionNumbers);
@@ -108,17 +126,26 @@ export function expandTemplate({
     const remainingDimensions = JSON.parse(JSON.stringify(dimensions));
     delete remainingDimensions[`d${lowestDimension}`];
 
-    let partialFields: Record<string, any>[] = [{}];
+    let partialFields: BroadcastRow[] = [{ fields: {} }];
     if (Object.keys(remainingDimensions).length > 0) {
       partialFields = flattenBroadcast(remainingDimensions);
     }
 
-    const flatFields: Record<string, any>[] = [];
+    const flatFields: BroadcastRow[] = [];
+    const axis = `d${lowestDimension}`;
     for (const [index, entry] of currentDimension.entries()) {
-      for (const partialField of partialFields) {
-        const newField = { ...entry, ...partialField };
-        newField[`d${lowestDimension}`] = `${index}`;
-        flatFields.push(newField);
+      const origin = sourceMap?.child("broadcast").child(axis).child(index);
+      const origins =
+        origin &&
+        Object.fromEntries(
+          Object.keys(entry).map((key) => [key, origin.child(key)]),
+        );
+      for (const partial of partialFields) {
+        // Apply the same precedence to origins as to their values.
+        flatFields.push({
+          fields: { ...entry, ...partial.fields, [axis]: String(index) },
+          origins: origin && { ...origins, ...partial.origins, [axis]: origin },
+        });
       }
     }
     return flatFields;
@@ -127,11 +154,23 @@ export function expandTemplate({
   if (newContext.broadcast) {
     const broadcastFieldsArray = flattenBroadcast(newContext.broadcast);
     const returnObjects: any[] = [];
-    for (const broadcastFields of broadcastFieldsArray) {
-      const newObj = substituteFields({
-        content: expandedTemplate,
-        fields: broadcastFields,
-      });
+    const broadcastMap = sourceMap?.empty();
+    for (const { fields, origins } of broadcastFieldsArray) {
+      const newObj = substituteFields({ content: expandedTemplate, fields });
+      if (sourceMap && definition && broadcastMap && origins) {
+        const row = definition.copy();
+        row.substitute(
+          expandedTemplate,
+          fields,
+          (key) => origins[key],
+          sourceMap,
+        );
+        if (Array.isArray(newObj)) {
+          newObj.forEach((_: unknown, i: number) =>
+            broadcastMap.set(returnObjects.length + i, row.child(i)),
+          );
+        } else broadcastMap.set(returnObjects.length, row);
+      }
       if (Array.isArray(newObj)) {
         returnObjects.push(...newObj);
       } else if (typeof newObj === "object") {
@@ -140,9 +179,11 @@ export function expandTemplate({
         throw new Error("Unexpected type in broadcast fields");
       }
     }
+    if (broadcastMap) sourceMap?.replace(broadcastMap);
     return returnObjects;
   }
 
+  if (definition) sourceMap?.replace(definition);
   return expandedTemplate;
 }
 
@@ -153,7 +194,9 @@ export function recursivelyFillTemplates({
   templates,
   depth = 0,
   templateChain = [],
+  sourceMap,
 }: {
+  sourceMap?: ExpansionSourceMap;
   obj: any;
   templates: any[];
   depth?: number;
@@ -180,9 +223,10 @@ export function recursivelyFillTemplates({
     if (newObj && newObj.template) {
       const templateName = newObj.template as string;
       const context = templateContextSchema.parse(newObj);
-      newObj = expandTemplate({ templates, context });
+      newObj = expandTemplate({ templates, context, sourceMap });
       newObj = recursivelyFillTemplates({
         obj: newObj,
+        sourceMap,
         templates,
         depth: depth + 1,
         templateChain: [...templateChain, templateName],
@@ -194,6 +238,7 @@ export function recursivelyFillTemplates({
         }
         newObj[key] = recursivelyFillTemplates({
           obj: newObj[key],
+          sourceMap: sourceMap?.child(key),
           templates,
           depth: depth + 1,
           templateChain,
@@ -201,11 +246,27 @@ export function recursivelyFillTemplates({
       }
     }
   } else if (Array.isArray(newObj)) {
+    // Splice origins alongside values so later siblings keep their original indices.
+    const origins = sourceMap
+      ? Array.from({ length: newObj.length }, (_, i) => sourceMap.child(i))
+      : undefined;
     for (const [index, item] of newObj.entries()) {
       if (item.template) {
         const context = templateContextSchema.parse(item);
-        const expandedItem = expandTemplate({ templates, context });
+        const expandedItem = expandTemplate({
+          templates,
+          context,
+          sourceMap: origins?.[index],
+        });
         if (Array.isArray(expandedItem)) {
+          if (origins) {
+            const expanded = origins[index];
+            origins.splice(
+              index,
+              1,
+              ...expandedItem.map((_: unknown, i: number) => expanded.child(i)),
+            );
+          }
           newObj.splice(index, 1, ...expandedItem);
         } else if (typeof expandedItem === "object") {
           newObj[index] = expandedItem;
@@ -215,12 +276,14 @@ export function recursivelyFillTemplates({
       } else {
         newObj[index] = recursivelyFillTemplates({
           obj: item,
+          sourceMap: origins?.[index],
           templates,
           depth: depth + 1,
           templateChain,
         });
       }
     }
+    origins?.forEach((node, index) => sourceMap?.set(index, node));
   }
 
   return newObj;
@@ -261,7 +324,9 @@ export function fillTemplates({
   templates,
   additionalFields,
   allowUnresolved = false,
+  sourceMap,
 }: {
+  sourceMap?: ExpansionSourceMap;
   obj: any;
   templates: any[];
   additionalFields?: Record<string, any>;
@@ -288,7 +353,7 @@ export function fillTemplates({
     delete (walkObj as Record<string, unknown>).templates;
   }
 
-  let newObj = recursivelyFillTemplates({ obj: walkObj, templates });
+  let newObj = recursivelyFillTemplates({ obj: walkObj, templates, sourceMap });
 
   // Re-run the walker until no `"template":` strings remain. Compare
   // the serialized object between iterations so a pass that doesn't
@@ -305,7 +370,7 @@ export function fillTemplates({
     currSerialized.includes('"template":') &&
     currSerialized !== prevSerialized
   ) {
-    newObj = recursivelyFillTemplates({ obj: newObj, templates });
+    newObj = recursivelyFillTemplates({ obj: newObj, templates, sourceMap });
     prevSerialized = currSerialized;
     currSerialized = JSON.stringify(newObj);
   }

@@ -1,3 +1,4 @@
+import type { SourceLocation } from "../templates/sourceMap.js";
 import { groupExclusionWarnings } from "./groupExclusionWarnings.js";
 import {
   safeParseTreatmentFile,
@@ -5,7 +6,12 @@ import {
   collectYouTubeUnsupportedControls,
   collectLayoutOverridesSelfView,
 } from "../index.js";
-import { createPositionMapper, extractYamlErrors } from "./yamlPositionMap.js";
+import {
+  createPositionMapper,
+  extractYamlErrors,
+  resolvePathOrAncestor,
+  type PositionMapper,
+} from "./yamlPositionMap.js";
 import { newerThanValidatorWarning } from "./stagebookVersion.js";
 import type { Diagnostic } from "./types.js";
 import { checkExpressionTypes } from "../schemas/expressionTypes.js";
@@ -34,6 +40,10 @@ export interface ValidationResult {
 export function validateTreatmentSource(
   source: string,
   options: HostSchemaOptions & {
+    /** Project expanded paths onto authored documents before resolving ranges. */
+    locate?: (
+      path: PropertyKey[],
+    ) => SourceLocation & { mapper: PositionMapper };
     promptFiles?: ReadonlyMap<string, PromptFileType>;
   } = {},
 ): ValidationResult {
@@ -57,6 +67,23 @@ export function validateTreatmentSource(
   // Step 2: Parse into AST (for position mapping) and JS object (for Zod)
   const mapper = createPositionMapper(source);
   const parsedObj = mapper.toJSON();
+
+  function locate(path: PropertyKey[], key = false) {
+    // A substituted value may come from the caller even though the key
+    // itself (including a typo) belongs to the template's mapping.
+    const parent =
+      key && path.length ? options.locate?.(path.slice(0, -1)) : undefined;
+    const target = parent
+      ? { ...parent, path: [...parent.path, path[path.length - 1]] }
+      : (options.locate?.(path) ?? { mapper, path });
+    const range =
+      (key ? target.mapper.resolveKey(target.path) : null) ??
+      resolvePathOrAncestor(target.mapper, target.path);
+    return {
+      path: target.approximate ? path : target.path,
+      position: { range, ...(target.file ? { sourceFile: target.file } : {}) },
+    };
+  }
 
   // Step 3: Validate with stagebook's treatmentFileSchema (via the
   // wrapper that rewrites `unrecognized_keys` issues into rich
@@ -84,24 +111,13 @@ export function validateTreatmentSource(
       // #499) self-mark via params.severity — see validateReferences.ts.
       const severity = params?.severity === "warning" ? "warning" : "error";
 
-      let range = isUnrecognizedKey
-        ? mapper.resolveKey(issue.path)
-        : mapper.resolve(issue.path);
-      let ancestorPath = issue.path;
-      // If the exact path doesn't resolve (e.g., "Required" errors on
-      // missing fields, or a key-token resolve that fell through), walk up
-      // to the nearest ancestor whose value range we can find.
-      while (!range && ancestorPath.length > 0) {
-        ancestorPath = ancestorPath.slice(0, -1);
-        range = mapper.resolve(ancestorPath);
-      }
-
+      const { path, position } = locate(issue.path, isUnrecognizedKey);
       // Append the field path to every diagnostic so the user always knows
       // which field the error refers to. Zod messages often omit the field
       // name (e.g., "Required", "Expected number, received string"), and
       // even when they include it, the full path gives hierarchical context.
       // Skipped only when the path is already present verbatim in the message.
-      const pathStr = formatPath(issue.path);
+      const pathStr = formatPath(path);
       const message =
         pathStr && !issue.message.toLowerCase().includes(pathStr.toLowerCase())
           ? `${issue.message} (${pathStr})`
@@ -110,7 +126,7 @@ export function validateTreatmentSource(
       diagnostics.push({
         message,
         severity,
-        range,
+        ...position,
       });
     }
   }
@@ -135,16 +151,11 @@ export function validateTreatmentSource(
     ...groupExclusionWarnings(parsedObj),
     ...hostFieldIssues,
   ]) {
-    let range = mapper.resolve(issue.path);
-    let ancestorPath = issue.path;
-    while (!range && ancestorPath.length > 0) {
-      ancestorPath = ancestorPath.slice(0, -1);
-      range = mapper.resolve(ancestorPath);
-    }
+    const { path, position } = locate(issue.path);
     diagnostics.push({
-      message: `${issue.message} (${formatPath(issue.path)})`,
+      message: `${issue.message} (${formatPath(path)})`,
       severity: "warning",
-      range,
+      ...position,
     });
   }
 
@@ -163,17 +174,12 @@ export function validateTreatmentSource(
       )
     )
       continue;
-    let path = issue.path;
-    let range = mapper.resolve(path);
-    while (!range && path.length > 0) {
-      path = path.slice(0, -1);
-      range = mapper.resolve(path);
-    }
+    const { path, position } = locate(issue.path);
     diagnostics.push({
       code: "expression-type",
-      message: `${issue.message} (${formatPath(issue.path)})`,
+      message: `${issue.message} (${formatPath(path)})`,
       severity: issue.severity,
-      range,
+      ...position,
     });
   }
 
@@ -188,7 +194,7 @@ export function validateTreatmentSource(
     diagnostics.push({
       message: newer,
       severity: "warning",
-      range: mapper.resolve(["stagebook"]),
+      ...locate(["stagebook"]).position,
     });
   }
 
