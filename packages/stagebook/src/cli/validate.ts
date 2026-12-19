@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
+import { ExpansionSourceMap } from "../templates/sourceMap.js";
+import { join, dirname, isAbsolute, resolve as resolvePath } from "node:path";
 import { parseArgs } from "node:util";
 import { text as readStream } from "node:stream/consumers";
 import { glob } from "tinyglobby";
@@ -9,7 +10,7 @@ import { collectUnknownHostReferenceFields } from "../validate/hostReferenceFiel
 import {
   validateTreatmentSource,
   validatePromptSource,
-  expandAndValidateWithImports,
+  expandTreatmentSourceWithImports,
   checkPromptLocaleConsistencyWithLoader,
   checkSharedPromptValidationWithLoader,
   checkUnsatisfiableConditionsWithLoader,
@@ -18,6 +19,7 @@ import {
   versionConsistencyDiagnostics,
   newerThanValidatorWarning,
   createPositionMapper,
+  resolvePathOrAncestor,
   type PositionMapper,
 } from "../validate/index.js";
 import { checkConsentLocaleCoverage } from "../schemas/index.js";
@@ -238,28 +240,54 @@ export async function run({
     // own directory) and validate the expansion. Catches errors that only
     // surface after template substitution and import merging.
     const dir = dirname(resolvePath(cwd, displayPath));
+    const imports = new Map<string, string>();
     const loadImport = async (importPath: string) => {
       const target = isAbsolute(importPath)
         ? importPath
         : resolvePath(dir, importPath);
-      return await readFile(target, "utf8");
+      const contents = await readFile(target, "utf8");
+      imports.set(importPath, contents);
+      return contents;
     };
-    const result = await expandAndValidateWithImports({ source, loadImport });
+    const sourceMap = new ExpansionSourceMap();
+    const result = await expandTreatmentSourceWithImports({
+      source,
+      loadImport,
+      options: { sourceMap },
+    });
+    const mappers = new Map<string, PositionMapper>();
+    function locate(path: PropertyKey[]) {
+      const origin = sourceMap.resolve(path);
+      if (!origin.file) return { ...origin, mapper };
+      let imported = mappers.get(origin.file);
+      if (!imported) {
+        imported = createPositionMapper(imports.get(origin.file)!);
+        mappers.set(origin.file, imported);
+      }
+      return { ...origin, mapper: imported };
+    }
+    // Validate the same full expansion as the preview, but resolve each issue
+    // before discarding its structural path. Repeated uses of a broken literal
+    // in a template should produce one diagnostic at its definition.
+    const expanded = result.error
+      ? []
+      : validateTreatmentSource(result.fullYaml, { locate }).diagnostics;
+
     const diagnostics: Diagnostic[] = [
-      ...(result.expandError
+      ...(result.error
         ? [
             {
               severity: "error" as const,
-              message: `Template expansion failed: ${result.expandError}`,
+              message: `Template expansion failed: ${result.error}`,
               range: null,
             },
           ]
         : []),
-      ...result.diagnostics,
+      ...expanded,
       // The newer-than-validator warning comes from validating the expanded
       // YAML, so a failed expansion would lose it. Keep it: a file written for
       // a newer release is a likely reason the expansion failed.
-      ...(result.expandError ? newerThanValidatorDiagnostics(mapper) : []),
+      ...(result.error ? newerThanValidatorDiagnostics(mapper) : []),
       ...upgradeDiagnostics,
     ];
 
@@ -267,22 +295,18 @@ export async function run({
     // each referenced prompt's frontmatter `locale` must match its
     // treatment's `locale` (both default `en`). Cross-file by nature, so it
     // runs here where the referenced prompt files are readable from disk.
-    if (!result.expandError) {
+    if (!result.error) {
       // Replace the source pass's unknown types with the evidence from loaded
       // prompt files. Keep this rule's warnings separate from schema success.
       const preliminary = diagnostics.filter(
         (issue) => issue.code !== "expression-type",
       );
       diagnostics.splice(0, diagnostics.length, ...preliminary);
-      // NOTE: the missing-`altText` image lint (#536) is NOT run here — it's
-      // emitted by `validateTreatmentSource`, which `expandAndValidateWithImports`
-      // runs over the expanded YAML (and which the `--no-expand`/stdin branch
-      // above runs over the raw source). Adding it here would double-report.
       diagnostics.push(
         ...(await checkLocaleConsistencyDiagnostics(result.fullYaml, dir)),
         ...(await checkSharedPromptValidationDiagnostics(result.fullYaml, dir)),
         ...(await checkUnsatisfiableConditionDiagnostics(result.fullYaml, dir)),
-        ...(await checkExpressionTypeDiagnostics(result.fullYaml, dir)),
+        ...(await checkExpressionTypeDiagnostics(result.fullYaml, dir, locate)),
         ...checkConsentLocaleCoverageDiagnostics(result.fullYaml),
         ...(await checkVersionConsistencyDiagnostics(
           mapper,
@@ -292,7 +316,20 @@ export async function run({
         )),
       );
     }
-    results.push({ path: displayPath, type: "treatment", diagnostics });
+    const unique = new Map(diagnostics.map((d) => [JSON.stringify(d), d]));
+    for (const { sourceFile, ...diagnostic } of unique.values()) {
+      const path = sourceFile
+        ? isAbsolute(sourceFile)
+          ? sourceFile
+          : join(dirname(displayPath), sourceFile)
+        : displayPath;
+      let group = results.find((r) => r.path === path && !r.unreadable);
+      if (!group) {
+        group = { path, type: "treatment", diagnostics: [] };
+        results.push(group);
+      }
+      group.diagnostics.push(diagnostic);
+    }
   }
 
   if (format === "json") {
@@ -581,6 +618,12 @@ async function checkSharedPromptValidationDiagnostics(
 async function checkExpressionTypeDiagnostics(
   fullYaml: string,
   dir: string,
+  locate: (path: PropertyKey[]) => {
+    mapper: PositionMapper;
+    path: PropertyKey[];
+    file?: string;
+    approximate?: boolean;
+  },
 ): Promise<Diagnostic[]> {
   let fileObj: unknown;
   try {
@@ -611,10 +654,15 @@ async function checkExpressionTypeDiagnostics(
           )
         ),
     )
-    .map((issue) => ({
-      code: "expression-type",
-      message: `${issue.message} (${issue.path.join(".")})`,
-      severity: issue.severity,
-      range: null,
-    }));
+    .map((issue) => {
+      const target = locate(issue.path);
+      const path = target.approximate ? issue.path : target.path;
+      return {
+        code: "expression-type",
+        message: `${issue.message} (${path.join(".")})`,
+        severity: issue.severity,
+        sourceFile: target.file,
+        range: resolvePathOrAncestor(target.mapper, target.path),
+      };
+    });
 }

@@ -1,4 +1,4 @@
-import { fillTemplates } from "../index.js";
+import { fillTemplates, type ExpansionSourceMap } from "../index.js";
 import { parse, stringify } from "yaml";
 import { loadAndMergeImports } from "./loadAndMergeImports.js";
 
@@ -21,6 +21,8 @@ export interface ExpandResult {
 }
 
 export interface ExpandOptions {
+  /** Supply a fresh map to track authored locations for this expansion. */
+  sourceMap?: ExpansionSourceMap;
   maxLines?: number;
   maxBroadcastProduct?: number;
 }
@@ -134,6 +136,7 @@ export function expandTreatmentSource(
       obj: record,
       templates,
       allowUnresolved: true,
+      sourceMap: options?.sourceMap,
     });
     expanded = result as Record<string, unknown>;
   } catch (e) {
@@ -202,7 +205,11 @@ export async function expandTreatmentSourceWithImports({
   loadImport: (importPath: string) => Promise<string>;
   options?: ExpandOptions;
 }): Promise<ExpandResult> {
-  const loadResult = await loadAndMergeImports({ source, loadImport });
+  const loadResult = await loadAndMergeImports({
+    source,
+    loadImport,
+    sourceMap: options?.sourceMap,
+  });
   if (!loadResult.ok) {
     return {
       yaml: "",

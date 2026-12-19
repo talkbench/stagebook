@@ -1265,3 +1265,134 @@ describe("shared numeric validation (#687)", () => {
     expect(result.code).toBe(0);
   });
 });
+
+describe("authored positions in default mode (#762)", () => {
+  async function validate(name: string, source: string, json = false) {
+    const file = join(tmp, name + ".stagebook.yaml");
+    await writeFile(file, source);
+    return runCli(json ? ["--format=json", file] : [file]);
+  }
+
+  it("preserves comments, blank lines, and key token columns", async () => {
+    const source =
+      "# one\n# two\n\n" +
+      MINIMAL_TREATMENT.replace(
+        "duration: 10",
+        "duration: 10\n        duraton: 10",
+      ).replace(
+        "          - type: submitButton",
+        "          - type: image\n            file: x.png\n          - type: submitButton",
+      );
+    const r = await validate("comments", source);
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("comments.stagebook.yaml:11:9: error:");
+    expect(r.stdout).toContain("comments.stagebook.yaml:13:13: warning:");
+  });
+
+  const stage = `templates:
+  - name: inner
+    contentType: stage
+    content:
+      name: \${topic}
+      duration: \${duration}
+      elements:
+        - type: submitButton
+`;
+  const study = MINIMAL_TREATMENT.split("      - name: s1")[0];
+
+  it("follows nested fields back through a broadcast and keeps later siblings aligned", async () => {
+    const r = await validate(
+      "broadcast",
+      stage +
+        `  - name: outer
+    contentType: stage
+    content:
+      template: inner
+      fields:
+        topic: \${title}
+        duration: \${length}
+` +
+        study +
+        `      - template: outer
+        broadcast:
+          d0:
+            - title: first
+              length: 10
+            - title: second
+              length: broken
+      - name: last
+        duration: invalid
+        elements:
+          - type: submitButton
+`,
+    );
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("broadcast.stagebook.yaml:27:23: error:");
+    expect(r.stdout).toContain("broadcast.stagebook.yaml:29:19: error:");
+    expect(r.stdout).toContain("2 errors");
+  });
+
+  it("reports a repeated literal once in its transitive import, and supplied values at the caller", async () => {
+    const dir = join(tmp, "modules762");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "wrapper.stagebook.yaml"),
+      "imports: [stage.stagebook.yaml]\n",
+    );
+    await writeFile(
+      join(dir, "stage.stagebook.yaml"),
+      "# comment\n" +
+        stage.replace(
+          "      elements:",
+          "      elements:\n        - type: image\n          file: x.png",
+        ),
+    );
+    const source =
+      "imports: [modules762/wrapper.stagebook.yaml]\n" +
+      study +
+      `      - template: inner
+        fields:
+          topic: first
+          duration: wrong
+      - template: inner
+        fields: {topic: second, duration: 20}
+`;
+    const r = await validate("imported", source, true);
+    expect(r.code).toBe(1);
+    const report = JSON.parse(r.stdout) as {
+      files: {
+        path: string;
+        diagnostics: { message: string; severity: string; range: unknown }[];
+      }[];
+    };
+    const imported = report.files.find(
+      (file) => file.path === join(dir, "stage.stagebook.yaml"),
+    );
+    expect(imported?.diagnostics).toHaveLength(1);
+    expect(imported?.diagnostics[0].message).toContain("altText");
+    expect(imported?.diagnostics[0].range).toMatchObject({
+      startLine: 8,
+      startCol: 10,
+    });
+    const caller = report.files.find(
+      (file) => file.path === join(tmp, "imported.stagebook.yaml"),
+    );
+    expect(
+      caller?.diagnostics.find((d) => d.severity === "error")?.range,
+    ).toMatchObject({ startLine: 9, startCol: 20 });
+  });
+
+  it("anchors a composite value at the invocation with the expanded path", async () => {
+    const r = await validate(
+      "composite",
+      stage.replace("duration: ", "duration: prefix_") +
+        study +
+        `      - template: inner
+        fields: {topic: first, duration: 10}
+`,
+    );
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("composite.stagebook.yaml:14:9: error:");
+    expect(r.stdout).toContain("treatments[0].gameStages[0].duration");
+  });
+});
