@@ -30,6 +30,7 @@ import {
   discussionSchema,
   promptFilePathSchema,
   validateConditionRules,
+  validateGameStageNames,
   groupExclusionSchema,
   validateIntroReferencePositions,
   validComparators,
@@ -478,7 +479,10 @@ export const resolvedTreatmentSchema = z.object({
   groupExclusionCriteria: groupExclusionSchema(
     resolvedExpressions.conditionsSchema,
   ).optional(),
-  gameStages: z.array(resolvedStageSchema).nonempty(),
+  gameStages: z
+    .array(resolvedStageSchema)
+    .nonempty()
+    .superRefine(validateGameStageNames),
   exitSequence: z.array(resolvedIntroExitStepSchema).optional(),
 });
 export type ResolvedTreatmentType = z.infer<typeof resolvedTreatmentSchema>;

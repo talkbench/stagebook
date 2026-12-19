@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking change** ([#861](https://github.com/talkbench/stagebook/issues/861)).
+  Validation now rejects duplicate game stage names within a treatment after
+  template expansion. [Rename repeated stages or pass distinct template
+  arguments](docs/researcher/treatment-files.md#stages). Different treatments
+  can still use the same stage names.
 - Validate optional treatment-level `groupExclusionCriteria` at `gameEnd` and
   `batchClose` ([#850](https://github.com/talkbench/stagebook/issues/850)).
   Hosts handle exclusion and urn returns.
