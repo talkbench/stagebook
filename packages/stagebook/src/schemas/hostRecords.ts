@@ -1,4 +1,5 @@
 /** Saved-record contracts for host CI (#690, #751), never runtime gates. */
+import { presenceRecordSchema, stageMetricsSchema } from "./presence.js";
 import { z } from "zod";
 import { attributesSchema } from "./attributes.js";
 import { mediaPlayerRecordSchema } from "./mediaPlayerRecord.js";
@@ -96,6 +97,8 @@ export const hostRecordSchemas = Object.freeze({
   trackedLink: trackedLinkRecordSchema,
   submitButton: submitButtonRecordSchema,
   discussion: discussionMetricsSchema,
+  stage: stageMetricsSchema,
+  presence: presenceRecordSchema,
   mediaPlayer: mediaPlayerRecordSchema,
 });
 export type HostRecordSource = keyof typeof hostRecordSchemas;

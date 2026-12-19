@@ -7,7 +7,7 @@
  *    rejected. External references (entryUrl, attributes, …) are
  *    always valid.
  * 2. **No always-skip-at-load** — simulate the entire stage condition with
- *    data first produced in that stage set to Missing. Prior/external values
+ *    stage clocks at zero and new answers Missing. Prior/external values
  *    stay unknown. Report one root issue only when the gate cannot be true
  *    under any prior/external outcome.
  *
@@ -76,6 +76,8 @@ export interface ReferenceValidationIssue {
    *  (validateTreatment, validateTreatmentDiff) can downgrade without
    *  message sniffing. */
   severity?: "error" | "warning";
+  /** Publication also checks measurement availability in directly supplied filled trees. */
+  measurement?: boolean;
 }
 
 /** Discriminator for which rules apply at a given reference site. */
@@ -104,6 +106,7 @@ const RANK_GAME_BASE = 1;
  *  their named records. */
 const STAGE_PRODUCED_REF_TYPES = new Set([
   "discussion",
+  "stage",
   "prompt",
   "submitButton",
   "qualtrics",
@@ -135,7 +138,7 @@ export function validateTreatmentFileReferences(
   for (const treatment of treatments) {
     if (!isRecord(treatment)) continue;
     for (const stage of toArray(treatment.gameStages)) {
-      for (const key of collectStepKeys(stage)) laterPhaseKeys.add(key);
+      for (const key of collectStepKeys(stage, true)) laterPhaseKeys.add(key);
     }
     for (const step of toArray(treatment.exitSequence)) {
       for (const key of collectStepKeys(step)) laterPhaseKeys.add(key);
@@ -466,7 +469,7 @@ function validateTreatment({
     if (!producedAt.has(key)) producedAt.set(key, RANK_INTRO);
   }
   gameStages.forEach((stage, idx) => {
-    for (const key of collectStepKeys(stage)) {
+    for (const key of collectStepKeys(stage, true)) {
       if (!producedAt.has(key)) producedAt.set(key, RANK_GAME_BASE + idx);
       if (!ownProducedAt.has(key)) ownProducedAt.set(key, RANK_GAME_BASE + idx);
     }
@@ -649,7 +652,9 @@ function addLoadIssue(
   playerCount?: unknown,
 ): void {
   const currentKeys = new Set(
-    [...collectStepKeys(step)].filter((key) => producedAt.get(key) === rank),
+    [...collectStepKeys(step, path.at(-2) === "gameStages")].filter(
+      (key) => producedAt.get(key) === rank,
+    ),
   );
   if (
     conditionIsAlwaysFalseAtLoad(step.conditions, {
@@ -659,8 +664,11 @@ function addLoadIssue(
   )
     issues.push({
       path: [...path, "conditions"],
+      measurement: enumerateConditionReferenceSites(step.conditions, []).some(
+        ({ reference }) => reference.source === "stage",
+      ),
       message:
-        "Stage-level conditions will always skip the stage at load. With this stage's new data Missing, the whole condition cannot be true, regardless of prior or external answers. Use an absence check such as doesNotExist to remain until data arrives, or move the gate to an element.",
+        "Stage-level conditions will always skip the stage at load. The condition cannot be true with stage clocks at zero and new answers Missing, regardless of prior or external answers. Use an absence check such as doesNotExist to remain until data arrives, or move the gate to an element.",
     });
 }
 
@@ -833,6 +841,10 @@ function applyRules({
   // Determine the source. External sources always validate; stage-produced
   // sources go through the producer check.
   const refType = site.reference.source;
+  const location =
+    refType === "stage" || refType === "presence"
+      ? { path: site.path, measurement: true }
+      : { path: site.path };
 
   // `attributes.sampleId` (#473) is the per-assignment data-row id, minted
   // at game-stage start — it does not exist during groupComposition or
@@ -855,18 +867,29 @@ function applyRules({
   ) {
     const phase = phaseLabel ?? "groupComposition";
     issues.push({
-      path: site.path,
+      ...location,
       message: `Reference "${refStr}" reads attributes.sampleId, which is assigned at game-stage start and is empty during ${phase}. Move the reference to a game or exit stage.`,
     });
     return;
   }
 
+  if (
+    refType === "presence" &&
+    (site.kind === "groupExclusionCriteria" ||
+      (site.kind === "stageCondition" && phaseLabel === "game stage"))
+  ) {
+    issues.push({
+      ...location,
+      message: `Live presence reference "${refStr}" cannot control game stage advancement or group exclusion. Use named stage measurements instead.`,
+    });
+    return;
+  }
   if (!STAGE_PRODUCED_REF_TYPES.has(refType)) return;
 
-  // A discussion name may be a template field during authoring. Resolve its
+  // A stage or discussion name may be a template field during authoring. Resolve its
   // producer after fill; a concrete reference must still find a concrete name.
   if (
-    refType === "discussion" &&
+    (refType === "discussion" || refType === "stage") &&
     "name" in site.reference &&
     site.reference.name.includes("${")
   )
@@ -883,7 +906,7 @@ function applyRules({
     if (laterPhaseKeys?.has(referenceKey)) {
       const phase = phaseLabel ?? "stage";
       issues.push({
-        path: site.path,
+        ...location,
         message: `Reference "${refStr}" points at data produced by a later phase (${laterPhasesDescription ?? "game or exit"}) than this ${phase}. Forward references across phases are always falsy at runtime — move the reference or reorder the flow.`,
       });
       return;
@@ -893,7 +916,7 @@ function applyRules({
     // intro, game, or exit.
     if (consentKeys?.has(referenceKey)) {
       issues.push({
-        path: site.path,
+        ...location,
         message: `Reference "${refStr}" reads a consent response (storage key "${referenceKey}"). Consent responses are audit-only and cannot be referenced outside the consent phase.`,
       });
       return;
@@ -961,12 +984,19 @@ function applyRules({
         }.`;
       }
     }
+    if (refType === "stage") {
+      issues.push({
+        ...location,
+        message: `Reference "${refStr}" does not match a named game stage in this treatment.`,
+      });
+      return;
+    }
     const producerDescription =
       refType === "discussion" ? "discussion block" : `${refType} element`;
     const producerKind =
       refType === "discussion" ? "discussion block" : "element";
     issues.push({
-      path: site.path,
+      ...location,
       message: `Reference "${refStr}" doesn't match any ${producerDescription} reachable from ${scopeDescription}. Check the name — no ${producerKind} produces the storage key "${referenceKey}" ${reachableDescription}.${undeclaredHint}`,
     });
     return;
@@ -987,7 +1017,7 @@ function applyRules({
       .map(([name]) => `"${name}"`);
     if (missing.length > 0) {
       issues.push({
-        path: site.path,
+        ...location,
         message: `Reference "${refStr}" is not provided by intro sequence${
           missing.length > 1 ? "s" : ""
         } ${missing.join(", ")} listed in this treatment's \`compatibleIntroSequences:\`. A treatment's references must resolve in every intro sequence it may follow.`,
@@ -1007,7 +1037,7 @@ function applyRules({
   if (allowedProducerRanks) {
     if (!allowedProducerRanks.has(producerRank)) {
       issues.push({
-        path: site.path,
+        ...location,
         message: `groupComposition condition references "${refStr}", which is produced by a game or exit stage. groupComposition is evaluated before any stage runs — it can only reference intro-phase data or external values (entryUrl.params.*, attributes.*, …).`,
       });
     }
@@ -1018,7 +1048,7 @@ function applyRules({
   if (producerRank > enclosingRank) {
     const phase = phaseLabel ?? "stage";
     issues.push({
-      path: site.path,
+      ...location,
       message:
         site.kind === "groupExclusionCriteria"
           ? `Reference "${refStr}" reads exit data unavailable at gameEnd. Move the rule to batchClose.`
@@ -1032,10 +1062,12 @@ function applyRules({
 // Produced-key collection
 // ---------------------------------------------------------------------------
 
-/** Collect storage keys from elements and a named stage discussion. */
-function collectStepKeys(step: unknown): Set<string> {
+/** Intro and exit steps can have names, but only game stages produce stage metrics. */
+function collectStepKeys(step: unknown, gameStage = false): Set<string> {
   const keys = new Set<string>();
   if (!isRecord(step)) return keys;
+  if (gameStage && typeof step.name === "string" && !step.name.includes("${"))
+    keys.add(`stage_${step.name}`);
   for (const el of toArray(step.elements)) {
     collectProducedKeys(el, keys);
   }

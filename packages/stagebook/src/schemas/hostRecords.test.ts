@@ -123,6 +123,8 @@ describe("checkHostRecord", () => {
       "attributes",
       "discussion",
       "mediaPlayer",
+      "presence",
+      "stage",
       "submitButton",
       "timeline",
       "trackedLink",

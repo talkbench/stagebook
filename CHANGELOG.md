@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read [live presence and named stage measurements](docs/researcher/conditions.md#live-presence-and-stage-measurements)
+  using `1.presence.disconnectedSeconds` and `self.stage.briefing.activeFraction`
+  ([#860](https://github.com/talkbench/stagebook/issues/860), [#862](https://github.com/talkbench/stagebook/issues/862)).
+  Hosts supply the per-seat measurements and refresh live snapshots.
+
 - **Breaking change** ([#861](https://github.com/talkbench/stagebook/issues/861)).
   Validation now rejects duplicate game stage names within a treatment after
   template expansion. [Rename repeated stages or pass distinct template

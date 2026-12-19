@@ -577,15 +577,13 @@ export const resolvedTreatmentFileSchema = resolvedTreatmentFileBaseSchema
   .superRefine((data, ctx) => {
     // Publication can receive a filled tree directly. Check rules introduced
     // by templates without changing validation of unrelated resolved fields.
-    if (data.treatments?.some((t) => t.groupExclusionCriteria)) {
-      for (const issue of validateTreatmentFileReferences(data)) {
-        if (issue.path[2] === "groupExclusionCriteria")
-          ctx.addIssue({
-            code: "custom",
-            path: issue.path,
-            message: issue.message,
-          });
-      }
+    for (const issue of validateTreatmentFileReferences(data)) {
+      if (issue.measurement || issue.path[2] === "groupExclusionCriteria")
+        ctx.addIssue({
+          code: "custom",
+          path: issue.path,
+          message: issue.message,
+        });
     }
     if (!Array.isArray(data.consent)) return;
     const seen = new Set<string>();

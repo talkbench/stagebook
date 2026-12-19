@@ -4,7 +4,7 @@
  * A reference identifies a value somewhere in the study state. There are two
  * kinds: **named** sources (`prompt`, `qualtrics`, …) whose data is keyed by
  * a researcher-chosen `name`, and **external** sources (`entryUrl`,
- * `attributes`) supplied by the host as a singleton.
+ * `attributes`, `presence`) supplied by the host as a singleton.
  *
  * Per #298, every reference begins with an explicit **position selector** —
  * `<integer>`, `self`, `shared`, or `everyone`. The position selector is part of
@@ -27,6 +27,7 @@
  * import (`treatment.ts` imports the walker for its outer superRefine).
  */
 
+import { presenceRecordSchema, stageMetricsSchema } from "./presence.js";
 import { z } from "zod";
 import { referenceNameSchema } from "./primitives.js";
 
@@ -40,6 +41,7 @@ export const namedSourceEnum = z.enum([
   "timeline",
   "trackedLink",
   "discussion",
+  "stage",
 ]);
 export type NamedSource = z.infer<typeof namedSourceEnum>;
 
@@ -62,6 +64,7 @@ export const externalSourceEnum = z.enum([
   // `sampleId` (per-assignment data-row id — available only from the
   // game phase onward).
   "attributes",
+  "presence",
 ]);
 export type ExternalSource = z.infer<typeof externalSourceEnum>;
 
@@ -106,6 +109,32 @@ export const positionSelectorSchema = z.union(
 );
 export type PositionSelectorType = z.infer<typeof positionSelectorSchema>;
 
+function validateMeasurement(
+  source: "stage" | "presence",
+  data: { position: PositionSelectorType; path?: string[] },
+  ctx: z.RefinementCtx,
+) {
+  if (data.position === "shared")
+    ctx.addIssue({
+      code: "custom",
+      path: ["position"],
+      message: `${source} measurements require self, a numeric seat, or everyone.`,
+    });
+  const fields =
+    source === "stage" ? stageMetricsSchema.shape : presenceRecordSchema.shape;
+  const field = data.path?.[0];
+  if (
+    data.path?.length !== 1 ||
+    !field ||
+    (!field.includes("${") && !Object.hasOwn(fields, field))
+  )
+    ctx.addIssue({
+      code: "custom",
+      path: ["path"],
+      message: `Expected a single known ${source} measurement field. Valid fields are ${Object.keys(fields).join(", ")}.`,
+    });
+}
+
 // `name` uses the relaxed `referenceNameSchema` (256-char cap) rather
 // than the 64-char authoring `nameSchema`. This schema validates both
 // runtime auto-derived references (`<progressLabel>_<file slug>`, which
@@ -127,6 +156,7 @@ export const namedReferenceSchema = z
   // shared-prompt validator checks that once the host has loaded the file.
   .strict()
   .superRefine((data, ctx) => {
+    if (data.source === "stage") validateMeasurement(data.source, data, ctx);
     if (data.source === "discussion" && data.position === "shared") {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -150,9 +180,9 @@ export const externalReferenceSchema = z
   // `entryUrl` references must currently be addressed via the `params`
   // subpath (#246). The namespace is reserved so future additions like
   // `entryUrl.path`, `entryUrl.host`, `entryUrl.href` can land
-  // non-breakingly. Other external sources are unconstrained beyond the
-  // non-empty path requirement above.
+  // non-breakingly. Presence reads select exactly one declared field.
   .superRefine((data, ctx) => {
+    if (data.source === "presence") validateMeasurement(data.source, data, ctx);
     if (data.source === "entryUrl") {
       if (data.path.length < 2 || data.path[0] !== "params") {
         ctx.addIssue({
