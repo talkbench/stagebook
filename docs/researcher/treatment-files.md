@@ -342,6 +342,16 @@ Each game stage has:
 | `elements`   | array   | yes      | UI elements displayed during the stage                                            |
 | `notes`      | string  | no       | Researcher-facing rationale, citations, or design decisions (see [Notes](#notes)) |
 
+Each stage in a treatment's `gameStages` must have a unique name after
+[template expansion](templates.md). You can reuse a stage name in a different
+treatment. Intro steps, exit steps and discussions are outside this check.
+
+If two stages are named `feedback`, rename them to reflect their roles, for
+example `feedback_practice` and `feedback_final`. For a repeated stage
+template, use a name such as `feedback_${round}` and pass a distinct `round`
+value in each call or broadcast row. The error lists both positions in
+`gameStages`, counting from zero.
+
 Intro and exit steps have `name` and `elements` but no `duration` (they are untimed).
 
 ## Notes

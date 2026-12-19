@@ -1712,6 +1712,32 @@ export const stageSchema = altTemplateContext(
 );
 export type StageType = z.infer<typeof stageSchema>;
 
+// Run on each treatment separately, both before and after template expansion.
+export function validateGameStageNames(stages: unknown, ctx: z.RefinementCtx) {
+  if (!Array.isArray(stages)) return; // The entire list can be a template call.
+  // A template can expand to several stages. Wait for stable indices so
+  // the editor doesn't also report a warning at the unexpanded positions.
+  if (stages.some((stage) => stage?.template !== undefined)) return;
+  const firstIndex = new Map<string, number>();
+  stages.forEach((stage, index) => {
+    const name = stage?.name;
+    if (typeof name !== "string" || containsFieldPlaceholder(name)) return;
+    // Invalid names already have their own diagnostic. Don't echo arbitrary
+    // strings from a failed parse into the duplicate message.
+    if (!nameSchema.safeParse(name).success) return;
+    const first = firstIndex.get(name);
+    if (first === undefined) {
+      firstIndex.set(name, index);
+      return;
+    }
+    ctx.addIssue({
+      code: "custom",
+      path: [index, "name"],
+      message: `Duplicate game stage name "${name}" at gameStages[${first}] and gameStages[${index}]. Stage names must be unique within a treatment.`,
+    });
+  });
+}
+
 const stagesSchema = altTemplateContext(
   z
     .array(stageSchema, {
@@ -2068,7 +2094,7 @@ export const baseTreatmentSchema = z
       }),
     ).optional(),
     groupExclusionCriteria: groupExclusionSchema(conditionsSchema).optional(),
-    gameStages: stagesSchema,
+    gameStages: stagesSchema.superRefine(validateGameStageNames),
     // Exit steps run after the game, at the participant's own pace. Debrief
     // content (study purpose, dehoaxing, any data-withdrawal choice) is
     // authored as the FINAL steps of `exitSequence` — there is no separate
