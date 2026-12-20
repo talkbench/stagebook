@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.41.0
+
 - Read [live presence and named stage measurements](docs/researcher/conditions.md#live-presence-and-stage-measurements)
   using `1.presence.disconnectedSeconds` and `self.stage.briefing.activeFraction`
   ([#860](https://github.com/talkbench/stagebook/issues/860), [#862](https://github.com/talkbench/stagebook/issues/862)).
