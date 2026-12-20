@@ -1,4 +1,10 @@
 export {
+  presenceRecordSchema,
+  stageMetricsSchema,
+  type PresenceRecord,
+  type StageMetrics,
+} from "./presence.js";
+export {
   videoEventSchema,
   mediaPlayerRecordSchema,
   type VideoEvent,

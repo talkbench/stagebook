@@ -1,3 +1,4 @@
+import { stageEntryMetrics } from "./presence.js";
 import { evaluateExpression } from "../expressions/evaluateExpression.js";
 import { isRegexVisit, walkExpression } from "../expressions/walkExpression.js";
 import { readReference } from "../utils/readReference.js";
@@ -68,6 +69,11 @@ export function conditionIsAlwaysFalseAtLoad(
         continue;
       }
       const { referenceKey } = getReferenceKeyAndPath(parsed.data);
+      if (
+        parsed.data.source === "stage" &&
+        parsed.data.path?.[0]?.endsWith("Count")
+      )
+        result.unknown = true;
       if (context.currentKeys.has(referenceKey)) result.hasCurrent = true;
       else result.unknown = true;
       if (parsed.data.position === "everyone" && !knownRoster)
@@ -81,9 +87,13 @@ export function conditionIsAlwaysFalseAtLoad(
     return (
       evaluateExpression(node, {
         readReference: (reference) =>
-          readReference(reference, () => [], {
-            playerCount: context.playerCount,
-          }),
+          readReference(
+            reference,
+            (key) => (key.startsWith("stage_") ? [stageEntryMetrics] : []),
+            {
+              playerCount: context.playerCount,
+            },
+          ),
       }) === true
     );
   }

@@ -59,7 +59,9 @@ Un-prefixed references like `prompt.topicVote` are rejected at parse time. The e
 | `<position>.trackedLink.<name>.<path>`  | `self.trackedLink.signup.events`       |
 | `<position>.mediaPlayer.<name>.<path>`  | `self.mediaPlayer.intro.firstPlay`     |
 | `<position>.timeline.<name>(.<path>)`   | `self.timeline.story.0.start`          |
-| `<position>.discussion.<name>(.<path>)` | `shared.discussion.lobby.messageCount` |
+| `<position>.discussion.<name>(.<path>)` | `self.discussion.lobby.discussionFailed` |
+| `<position>.stage.<name>.<field>` | `self.stage.briefing.activeFraction` |
+| `<position>.presence.<field>` | `1.presence.disconnectedSeconds` |
 | `<position>.entryUrl.params.<key>`      | `self.entryUrl.params.PROLIFIC_PID`    |
 | `<position>.attributes.<field>`         | `self.attributes.stableParticipantId`  |
 
@@ -70,12 +72,12 @@ reference:
   position: self | shared | everyone | <nonnegative integer> # required
   source:
     prompt | submitButton | qualtrics | mediaPlayer | timeline | trackedLink |
-    discussion | entryUrl | attributes
-  name: <element name> # required for named sources, forbidden for external sources
-  path: [<segments>...] # optional for named sources, required for external sources
+    discussion | stage | entryUrl | attributes | presence
+  name: <name> # required for named sources, forbidden for external sources
+  path: [<segments>...] # required for stage and external sources
 ```
 
-For named sources, `prompt` references default to `path: [value]` when omitted (the participant's saved answer). Other named sources read the whole stored record by default. The structured form lets you override the implicit default — e.g. `path: [debugMessages]` to address other fields on a prompt's saved record.
+For named sources, `prompt` references default to `path: [value]` when omitted (the participant's saved answer). For [stage and presence measurements](conditions.md#live-presence-and-stage-measurements), supply exactly one field and use a participant position. Other named sources read the whole stored record by default. The structured form lets you override the implicit default — e.g. `path: [debugMessages]` to address other fields on a prompt's saved record.
 
 For external sources, `path` is required. Additionally, `entryUrl` references must currently start the path with `params` (e.g. `path: [params, condition]` — equivalent to the dotted `self.entryUrl.params.condition`). The `entryUrl.*` namespace is reserved so future additions like `entryUrl.path` / `entryUrl.host` / `entryUrl.href` can land non-breakingly.
 

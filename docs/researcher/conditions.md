@@ -156,10 +156,10 @@ Regex patterns may contain at most 1,024 UTF-16 code units. An input longer than
 
 ## Reference Strings
 
-References point to data collected earlier in the experiment. The dotted form is always `<position>.<source>.<...>`, where the position selector (`self`, `shared`, `everyone`, or a numeric seat — see the note at the top) is required as the first segment and the rest depends on the source:
+References read a saved value or a current host observation. The dotted form is always `<position>.<source>.<...>`, where the position selector (`self`, `shared`, `everyone`, or a numeric seat — see the note at the top) is required as the first segment and the rest depends on the source:
 
-- **Named sources** (`prompt`, `submitButton`, `qualtrics`, `mediaPlayer`, `timeline`, `trackedLink`, `discussion`): `<position>.<source>.<name>(.<path>...)` — `name` is required, `path` is optional.
-- **External sources** (`entryUrl`, `attributes`): `<position>.<source>.<path>...` — no `name`, `path` is required. `entryUrl` references must currently use the `params` subpath (see [URL Parameters](#url-parameters) below).
+- **Named sources** (`prompt`, `submitButton`, `qualtrics`, `mediaPlayer`, `timeline`, `trackedLink`, `discussion`, `stage`): `<position>.<source>.<name>(.<path>...)` — `name` is required. Only `stage` requires a field path.
+- **External sources** (`entryUrl`, `attributes`, `presence`): `<position>.<source>.<path>...` — no `name`, `path` is required. `entryUrl` references must currently use the `params` subpath (see [URL Parameters](#url-parameters) below).
 
 ```yaml
 - reference: self.prompt.familiarity # named: position.source.name
@@ -189,6 +189,73 @@ References can also be written in **structured form**, especially when reading a
 ```
 
 Both forms parse to the same internal shape; either is accepted at every reference site (conditions, `display.reference`, `trackedLink`/`qualtrics` `urlParams[].reference`).
+
+### Live presence and stage measurements
+
+Check that your host supplies these measurements before using them. Use
+`self`, a numeric seat or `everyone`. Disconnected seats keep their positions.
+Each reference needs exactly one field. For example,
+`{ position: self, source: stage, name: briefing, path: [activeFraction] }`
+is equivalent to `self.stage.briefing.activeFraction`.
+
+Use **`presence`** for a current state or the length of the current
+uninterrupted stretch. To show an element when seat 1 has been disconnected
+for at least a minute, give it this condition.
+
+```yaml
+conditions:
+  reference: 1.presence.disconnectedSeconds
+  comparator: isAtLeast
+  value: 60
+```
+
+If the participant disconnected 50 seconds before briefing ended, this
+condition becomes true 10 seconds into negotiation. Reconnecting resets the
+live clock to zero. You can use live presence in element and discussion
+conditions. Game-stage gates and group exclusion rules reject live reads.
+
+Use **`stage.<name>`** for time accumulated during one game stage. Use the
+stage's own `name`, even if it contains a named discussion. Solo stages work
+too. An element can read the current stage while it runs. A later stage or
+group exclusion rule reads the frozen result. Future stages are invalid.
+For example, exclude a group if anyone was active for less than half of briefing.
+
+```yaml
+groupExclusionCriteria:
+  gameEnd:
+    any:
+      reference: everyone.stage.briefing.activeFraction
+      comparator: isBelow
+      value: 0.5
+```
+
+| Signal | Live fields | Stage fields |
+| --- | --- | --- |
+| Elapsed group time | — | `durationSeconds` |
+| Connected to the server | `connected` | `connectedSeconds` |
+| Disconnected | `disconnectedSeconds` | `disconnectedSeconds`, `disconnectedCount`, `longestDisconnectedSeconds`, `disconnectedAtEndSeconds` |
+| Hidden page | `hidden`, `hiddenSeconds` | `hiddenSeconds`, `hiddenCount` |
+| Visible page without focus | `unfocused`, `unfocusedSeconds` | `unfocusedSeconds`, `blurCount` |
+| Connected, visible and focused | `active`, `activeSeconds` | `activeSeconds`, `activeFraction` |
+| Disconnected, hidden or unfocused | `inactiveSeconds` | `inactiveSeconds` |
+
+The four live states are booleans. All other fields are numbers. A change
+from hidden to disconnected continues the same inactive stretch. Each
+stage counts the stretches that overlap it and only the seconds inside
+its boundaries. `disconnectedAtEndSeconds` is available after the stage ends
+and measures the final uninterrupted disconnection, or zero if connected.
+
+`activeFraction` divides active seconds by actual elapsed group time, including
+time waiting after submission. If you submit at 40 seconds and the stage
+ends at 90, the denominator is 90. Use [button timing](#submit-button-timing)
+for the click. Activity alone cannot establish attention, call membership
+or whether a discussion failed.
+
+A skipped stage yields Missing. A participant disconnected for an entire
+positive-length stage has zero active time and an active fraction of zero.
+Their page visibility and focus are unknown. A fraction is Missing at zero
+duration or when activity coverage is incomplete. Use `doesNotExist` if
+absence itself should match a rule.
 
 ### Prompt Responses
 

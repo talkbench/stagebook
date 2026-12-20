@@ -126,6 +126,8 @@ schemas are also available from the same React-free entrypoint:
 | `trackedLink`  | `trackedLinkRecordSchema`  | `name`, `url`, `displayText`, `events`, `totalTimeAwaySeconds`, and optional last-event fields   |
 | `submitButton` | `submitButtonRecordSchema` | Required numeric `time`, in elapsed stage seconds                                                |
 | `mediaPlayer`  | `mediaPlayerRecordSchema`  | Playback event log, watched intervals, last video time, and optional first-play/end events       |
+| `presence` | `presenceRecordSchema` | Live per-seat states and uninterrupted durations |
+| `stage` | `stageMetricsSchema` | Per-seat measurements within one named game stage |
 | `discussion`   | `discussionMetricsSchema`  | Optional Boolean `discussionFailed` and nonnegative `cumulativeSpeakingTime` in seconds          |
 
 Tracked-link events use `type: "click"`, `"blur"`, or `"focus"`, with numeric
@@ -136,8 +138,8 @@ also need to check individual entries.
 
 Object records may include the `step` and `stageTimeElapsed` metadata added by
 `Element`. Those fields are optional for standalone components; when present,
-their types are checked. Extra fields pass through except for discussion
-metrics, whose additional fields require a declaration. The record schemas
+their types are checked. Presence and stage summaries accept only declared measurement fields.
+Discussion extensions require a declaration. Other records allow extra fields. The record schemas
 require finite numbers and do not coerce strings. They check record shape, not
 timeline bounds, selection ordering, or consistency of tracked-link totals.
 
@@ -188,6 +190,39 @@ derive `cumulativeSpeakingTime` from elapsed call duration. Hosts that do not
 measure speaking time leave it absent. Shared notepads continue to use the
 prompt file's declared answer type and saved prompt-record shape; no new host
 declaration is needed for them.
+
+### Presence snapshots and stage records
+
+Implement the [measurement contract](../decisions/2026-12-participant-presence.md)
+for treatments using [presence or stage references](../researcher/conditions.md#live-presence-and-stage-measurements).
+The host owns observation, clocks, persistence and export. No background
+timer or browser monitoring starts when Stagebook parses a reference.
+
+- Serve `presence` and `stage_<name>` through the normal per-seat `get(key, scope)`
+  adapter. Return an array containing one authorized summary, or an empty
+  array for an absent record. Omit unknown fields. Keep a complete assigned
+  roster even when someone leaves. Wait for snapshot readiness before rendering.
+- Sample one time for all reads in an evaluation. Supply a **new provider
+  value** when observations change and on clock ticks while durations run.
+  For instance, derive durations from transition timestamps on a one-second
+  tick and refresh on resume. Verify that a 60-second reminder appears
+  between the 59- and 60-second snapshots without a connection event.
+  Recheck deadlines on the server before taking consequential action.
+- Use server connection events and the [page-state helpers](#time-away-from-the-page).
+  Observe state changes before applying export caps or episode thresholds.
+  Close and reopen stage totals at group boundaries without resetting live
+  streaks. A disconnected seat is inactive even with unknown page state.
+  Preserve gaps and coverage in private exports. Never infer a browser state
+  from a stale observation or add overlapping inactive intervals twice.
+- At group entry elapsed totals are zero, counts depend on current state,
+  and the fraction and terminal disconnection are absent. For a skipped
+  stage discard any provisional snapshot. Freeze records for all seats
+  before evaluating game-end rules, including on early termination. Use
+  the same frozen records at batch closure.
+- Keep raw event histories private. Authorize summaries by recipient and
+  field before sending them to a client. Treat any client-readable data as
+  visible to that participant, including through displays and outbound URL
+  parameters. Evaluate server-only criteria on the server.
 
 ### Platform-Populated State
 
